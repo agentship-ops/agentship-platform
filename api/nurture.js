@@ -145,14 +145,14 @@ async function save(b, profile, settings, today, teamKey) {
 
   const cad = CADENCE[timeframeId] || null
   const lines = [
-    mine.key ? 'Nurture (MOTIF) · logged in Agentship' : `Nurture logged by ${agentName} · Agentship`,
+    mine.key ? '' : `Nurture logged by ${agentName} · Agentship`,
     'M · Motivation: ' + why,
     'O · Opportunity: Not working with another agent',
     'T · Timeline: ' + tf.timeframe,
     'I · Info: Phone and email confirmed',
     'F · Follow-up: ' + OUTCOMES[outcome] + ((stageAfter || '').toLowerCase() === 'nurture' && cad ? ' · ' + cad[0] : ''),
   ]
-  const note = await fub(key, 'POST', 'notes', { personId, subject: 'Nurture (MOTIF)', body: lines.join('\n'), isHtml: false })
+  const note = await fub(key, 'POST', 'notes', { personId, subject: 'Nurture (MOTIF)', body: lines.filter(Boolean).join('\n'), isHtml: false })
 
   await sb('nurtures', {
     method: 'POST', headers: { Prefer: 'return=minimal' },
