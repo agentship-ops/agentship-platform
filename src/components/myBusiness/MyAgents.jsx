@@ -27,6 +27,7 @@ export default function MyAgents() {
   const [goals, setGoals] = useState([])
   const [revs, setRevs] = useState([])
   const [deals, setDeals] = useState([])
+  const [nurt, setNurt] = useState([])
   const [year, setYear] = useState(curY)
   const [thru, setThru] = useState(monthFor(curY))
   const [sel, setSel] = useState(null)
@@ -38,18 +39,19 @@ export default function MyAgents() {
     let alive = true
     ;(async () => {
       try {
-        const [{ map, profiles: pr }, g, r, d, h] = await Promise.all([
+        const [{ map, profiles: pr }, g, r, d, h, nu] = await Promise.all([
           fubIdMap(),
           supabase.from('mb_plan_goals').select('*'),
           supabase.from('mb_plan_revisions').select('id,user_id,plan_year,changed_at,reason,before,after'),
           supabase.from('leaderboard_deals').select(DEAL_FIELDS),
           // People kept off the roster (test accounts, founders who don't sell).
           supabase.from('mb_roster_hidden').select('user_id'),
+          supabase.from('nurtures').select('agent_id,nurture_date'),
         ])
         for (const x of [g, r, d]) if (x.error) throw x.error
         if (!alive) return
         const hidden = new Set((h.data || []).map(x => x.user_id))
-        setProfiles(pr.filter(p => !hidden.has(p.id))); setIdMap(map); setGoals(g.data || []); setRevs(r.data || []); setDeals(d.data || [])
+        setProfiles(pr.filter(p => !hidden.has(p.id))); setIdMap(map); setGoals(g.data || []); setRevs(r.data || []); setDeals(d.data || []); setNurt(nu.data || [])
         setLoading(false)
       } catch (e) { if (alive) { setErr(e.message || String(e)); setLoading(false) } }
     })()
@@ -65,7 +67,7 @@ export default function MyAgents() {
     return people.map(p => {
       const g = goalOf[p.id]
       const ids = idMap[p.id] || []
-      const act = fubActuals(deals.filter(d => ids.includes(Number(d.owner_fub_user_id))), year)
+      const act = fubActuals(deals.filter(d => ids.includes(Number(d.owner_fub_user_id))), year, nurt.filter(n => n.agent_id === p.id))
       if (!g || !g.committed_at) return { p, g, act, noPlan: true, ratio: -1 }
       const s = g.summary, frac = (thru + 1) / 12
       const ytd = activityYtd(s.nurtures || [], act, thru), inc = dealSum(act, s.division, 0, thru)

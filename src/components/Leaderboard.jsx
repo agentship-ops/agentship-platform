@@ -57,7 +57,8 @@ export default function Leaderboard() {
       try {
         const a = await supabase.from('leaderboard_agents').select('fub_user_id,display_name,color,active,location').eq('active', true)
         const d = await supabase.from('leaderboard_deals').select('owner_fub_user_id,side,price,agent_gci,appt_set_date,appt_met_date,signed_date,under_contract_date,closed_date')
-        const n = await supabase.from('leaderboard_nurtures').select('owner_fub_user_id,person_id,nurture_date')
+        // Only MOTIF nurtures count. Counts and dates only, never the MOTIF answers.
+        const n = await supabase.rpc('leaderboard_nurture_rows')
         if (!alive) return
         if (a.error) throw a.error
         if (d.error) throw d.error

@@ -21,8 +21,8 @@ export function GoalTracker({ data, set, act, thru, setThru, year, goTab, readOn
   return (
     <div className="wrap single"><div className="main">
       <p className="kicker">Check in every week</p><h1>Are you on pace?</h1>
-      <p className="lede">Update your nurtures as the month goes, then see where you stand against the plan.</p>
-      <div className="banner">Your appointments, clients, contracts, and closings come from Follow Up Boss. If something is missing or wrong, contact your TC.</div>
+      <p className="lede">Log nurtures with MOTIF as you go, then see where you stand against the plan.</p>
+      <div className="banner">Your nurtures come from MOTIF. Your appointments, clients, contracts, and closings come from Follow Up Boss. If something is missing or wrong, contact your TC.</div>
       <Shared />
       <MonthSelect value={thru} onChange={setThru} year={year} />
       <fieldset className="locked" disabled={readOnly}>
@@ -30,10 +30,7 @@ export function GoalTracker({ data, set, act, thru, setThru, year, goTab, readOn
           <thead><tr><th></th><th>{MONTHS[thru]} actual</th><th>Year to date</th><th>Should be at</th><th>Pace</th></tr></thead>
           <tbody>{ACT.map(([a, l]) => {
             const target = k.chain[a] * frac, pct = target ? Math.min(100, ytd[a] / target * 100) : 0, ahead = ytd[a] >= target && target > 0
-            const cell = a === 'nurture'
-              ? <input className="input" inputMode="numeric" value={data.pace.months[thru]?.nurture ?? ''} aria-label="Nurtures actual" style={{ width: 70, paddingRight: 8 }}
-                  onChange={e => set(`pace.months.${thru}.nurture`, e.target.value)} />
-              : <span title="From Follow Up Boss">{monthActual(a, thru, nurtures, act)}</span>
+            const cell = <span title={a === 'nurture' ? 'From your MOTIF nurtures' : 'From Follow Up Boss'}>{monthActual(a, thru, nurtures, act)}</span>
             return (
               <tr key={a}><td>{l}</td><td>{cell}</td><td>{R(ytd[a])}</td><td>{U(target)}</td>
                 <td><div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}><div className="bar"><i style={{ width: pct + '%' }} /></div><PaceTag on={ahead} year={year} /></div></td></tr>

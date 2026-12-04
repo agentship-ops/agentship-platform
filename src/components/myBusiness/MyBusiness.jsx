@@ -7,7 +7,7 @@ import {
   defaults, clone, pathSet, calc, fubActuals, plSum, nwTot, nextYearData, yearReadOnly,
   goalsRow, headline, summarize, sharedData, PLAN_KEYS, FIRST_PLAN_YEAR,
 } from '../../lib/myBusiness/calc'
-import { loadMyPlans, loadDeals, fubIdMap, savePlan, addRevision } from '../../lib/myBusiness/data'
+import { loadMyPlans, loadDeals, loadNurtures, fubIdMap, savePlan, addRevision } from '../../lib/myBusiness/data'
 import { downloadPlan } from '../../lib/myBusiness/pdf'
 import PlanSteps from './PlanSteps'
 import { GoalTracker, PL, NetWorth } from './Tracking'
@@ -33,6 +33,7 @@ export default function MyBusiness({ initialTab }) {
   const [plans, setPlans] = useState({})          // year -> { data, committed_at, unlocked, exists }
   const [revisions, setRevisions] = useState([])
   const [deals, setDeals] = useState([])
+  const [nurt, setNurt] = useState([])
   const [year, setYear] = useState(curY)
   const [tab, setTab] = useState(initialTab || 'plan')
   const [months, setMonths] = useState({})         // per-year selected months for each tab
@@ -55,11 +56,12 @@ export default function MyBusiness({ initialTab }) {
         let ids = map[user.id] || []
         if (!ids.length && profile?.fub_user_id && !isNaN(parseInt(profile.fub_user_id, 10))) ids = [parseInt(profile.fub_user_id, 10)]
         const dl = await loadDeals(ids)
+        const nl = await loadNurtures(user.id).catch(() => [])
         if (!alive) return
         const P = {}
         rows.filter(r => r.plan_year >= FIRST_PLAN_YEAR).forEach(r => { P[r.plan_year] = { data: { ...defaults(fullName), ...r.data }, committed_at: r.committed_at, unlocked: r.unlocked, exists: true } })
         if (!P[curY]) P[curY] = { data: freshData(P, curY, dl), committed_at: null, unlocked: false, exists: false }
-        setPlans(P); setRevisions(revs); setDeals(dl)
+        setPlans(P); setRevisions(revs); setDeals(dl); setNurt(nl)
         const cur = P[curY]
         if (!initialTab) setTab(!cur.exists || !cur.committed_at ? 'plan' : 'pace')
         setLoading(false)
@@ -74,7 +76,7 @@ export default function MyBusiness({ initialTab }) {
   // A new year copies forward from the latest earlier plan, if there is one.
   function freshData(P, y, dl) {
     const earlier = Object.keys(P).map(Number).filter(v => v < y && P[v].exists).sort((a, b) => b - a)[0]
-    if (earlier) return nextYearData(P[earlier].data, earlier, fubActuals(dl, earlier), fullName)
+    if (earlier) return nextYearData(P[earlier].data, earlier, fubActuals(dl, earlier, nl), fullName)
     const d = defaults(fullName)
     if (profile?.division) d.profile.division = profile.division  // start new plans in the lane on their profile
     return d
@@ -170,12 +172,12 @@ export default function MyBusiness({ initialTab }) {
   }
 
   /* ---------- derived ---------- */
-  const act = useMemo(() => fubActuals(deals, year), [deals, year])
+  const act = useMemo(() => fubActuals(deals, year, nurt), [deals, year, nurt])
   const glance = useMemo(() => {
     if (!data) return null
     const py = data.prevYear, prev = py && plans[py]?.data
     if (!prev) return null
-    const pAct = fubActuals(deals, py)
+    const pAct = fubActuals(deals, py, nurt)
     return { py, k: calc(prev), a: plSum(prev, pAct, 0, 11), pEnd: nwTot(prev, 'personal', 11).nw }
   }, [data, plans, deals])
   const yearRevs = revisions.filter(r => r.plan_year === year)

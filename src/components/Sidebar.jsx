@@ -30,9 +30,10 @@ const NAV = [
     icon: 'ti-layout-grid',
     defaultOpen: true,
     items: [
-      { id: 'command', label: 'Command Center', icon: 'ti-layout-dashboard' },
-      { id: 'atlas', label: 'Atlas', icon: 'ti-robot' },
       { id: 'mybusiness', label: 'My Business', icon: 'ti-briefcase' },
+      { id: 'command', label: 'Command Center', icon: 'ti-layout-dashboard' },
+      { id: 'wtd', label: 'Win the Day', icon: 'ti-calendar-check' },
+      { id: 'atlas', label: 'Atlas', icon: 'ti-robot' },
     ],
   },
   {

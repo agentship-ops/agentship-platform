@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 
 // The MOTIF form. Step 1: pick the FUB person. Step 2: the five boxes. Step 3: saved.
@@ -30,16 +30,16 @@ function nextStage(current, outcome) {
   return ci >= ti ? null : target
 }
 
-export default function MotifForm({ timeframes, onClose, onSaved }) {
-  const [step, setStep] = useState('pick')
+export default function MotifForm({ timeframes, onClose, onSaved, initialPerson, source = 'command_center' }) {
+  const [step, setStep] = useState(initialPerson ? 'form' : 'pick')
   const [query, setQuery] = useState('')
   const [people, setPeople] = useState([])
   const [searching, setSearching] = useState(false)
-  const [person, setPerson] = useState(null)
+  const [person, setPerson] = useState(initialPerson || null)
   const [m, setM] = useState(false)
   const [why, setWhy] = useState('')
   const [o, setO] = useState(false)
-  const [tf, setTf] = useState(null)
+  const [tf, setTf] = useState(initialPerson ? initialPerson.timeframeId || null : null)
   const [i, setI] = useState(false)
   const [outcome, setOutcome] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -88,7 +88,7 @@ export default function MotifForm({ timeframes, onClose, onSaved }) {
       const r = await fetch('/api/nurture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-        body: JSON.stringify({ action: 'save', personId: person.id, why: why.trim(), opportunity: o, info: i, timeframeId: tf, outcome, source: 'command_center' }),
+        body: JSON.stringify({ action: 'save', personId: person.id, why: why.trim(), opportunity: o, info: i, timeframeId: tf, outcome, source }),
       })
       const data = await r.json()
       if (!r.ok) throw new Error(data.error || 'Couldn’t save. Try again.')
@@ -215,7 +215,6 @@ export default function MotifForm({ timeframes, onClose, onSaved }) {
               <div style={{ fontSize: 24, fontWeight: 700 }}>Nurture saved</div>
               <div style={{ fontSize: 14, color: '#CFCFCF', marginTop: 4 }}>{result.person} counts toward this week.</div>
             </div>
-            <WeekBoxes total={result.week.total} />
             <div style={s.card}>
               <div style={{ fontSize: 13, fontWeight: 600 }}>Updated in Follow Up Boss</div>
               <Row k="Stage" v={result.stageChanged ? `${result.stageBefore || 'none'} to ${result.stageAfter}` : `${result.stageAfter || 'none'} (no change)`} />
@@ -229,7 +228,7 @@ export default function MotifForm({ timeframes, onClose, onSaved }) {
                 <div style={{ fontSize: 12, color: '#CFCFCF', lineHeight: 1.5 }}>The deal should be created at Appointment set, so it counts on Win the Day.</div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button onClick={onClose} style={{ ...s.primary, flex: 1, height: 44, background: GOLD, color: '#0A0A0A' }}>Yes, it’s in</button>
-                  <a href="https://app.followupboss.com" target="_blank" rel="noreferrer" style={s.secondaryLink}>Not yet · open FUB</a>
+                  <a href={`https://app.followupboss.com/2/people/view/${result.personId}`} target="_blank" rel="noreferrer" style={s.secondaryLink}>Not yet · open FUB</a>
                 </div>
               </div>
             )}
@@ -260,33 +259,6 @@ function Row({ k, v, gold }) {
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13 }}>
       <span style={{ color: '#A8A8A8' }}>{k}</span>
       <span style={{ textAlign: 'right', color: gold ? GOLD : '#FFFFFF', fontWeight: gold ? 600 : 400 }}>{v}</span>
-    </div>
-  )
-}
-
-export function WeekBoxes({ total }) {
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
-  const shown = Math.min(total, 15)
-  return (
-    <div style={s.card}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span style={{ fontSize: 13, fontWeight: 600 }}>This week</span>
-        <span style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>{total} of 15</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
-        {days.map((d, di) => (
-          <div key={d} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-            <div style={{ display: 'flex', gap: 3 }}>
-              {[0, 1, 2].map(k => {
-                const filled = di * 3 + k < shown
-                return <span key={k} style={{ width: 14, height: 14, borderRadius: 3, background: filled ? GOLD : 'transparent', border: `1px solid ${filled ? GOLD : '#444'}` }} />
-              })}
-            </div>
-            <span style={{ fontSize: 11, color: '#A8A8A8' }}>{d}</span>
-          </div>
-        ))}
-      </div>
-      {total >= 15 && <div style={{ fontSize: 12, color: GOLD, fontWeight: 600 }}>Friday morning earned.{total > 15 ? ` ${total - 15} carry into next week.` : ''}</div>}
     </div>
   )
 }

@@ -21,6 +21,7 @@ import ResourceVendors from '../components/ResourceVendors'
 import ScriptsLibrary from '../components/ScriptsLibrary'
 import MyBusiness from '../components/myBusiness/MyBusiness'
 import CommandCenter from '../components/winTheDay/CommandCenter'
+import WinTheDaySheet from '../components/winTheDay/WinTheDaySheet'
 import LeaderPortal from '../components/workspaces/LeaderPortal'
 import Headquarters from '../components/workspaces/Headquarters'
 import { workspaceOf, canOpen } from '../lib/workspaces'
@@ -29,7 +30,7 @@ const VIEWS = {
   leaderboard: <Leaderboard />,
   directory: <Directory />,
   ask: <ComingSoon title="Ask Agentship" icon="ti-sparkles" description="Ask a question and get answers grounded in Kalie's frameworks, coaching, and playbooks." phase="Coming Soon" />,
-  command: <CommandCenter />,
+  wtd: <WinTheDaySheet />,
   atlas: <ComingSoon title="Atlas" icon="ti-robot" description="Your AI teammate. Update leads, log notes, and move deals forward — here or by text from the field." phase="Phase 2" />,
   welcome: <ComingSoon title="Welcome" icon="ti-user-plus" description="Welcome new agents and make posts for the team to see." phase="Phase 2" />,
   updates: <ComingSoon title="Updates" icon="ti-speakerphone" description="Leader announcements and team updates — post-based space." phase="Phase 2" />,
@@ -160,6 +161,8 @@ export default function Dashboard() {
               <LeaderPortal view={activeView} isLeader={isLeader} />
             ) : workspace === 'hq' ? (
               <Headquarters view={activeView} />
+            ) : activeView === 'command' ? (
+              <CommandCenter onNavigate={setActiveView} />
             ) : activeView === 'messages' ? (
               <Messages onUnreadChange={setDmUnread} />
             ) : SETTINGS_SECTIONS[activeView] ? (

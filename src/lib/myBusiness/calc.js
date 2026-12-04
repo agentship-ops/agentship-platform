@@ -2,7 +2,7 @@
 // screens, the leader view, the shared goals row, and the PDF always agree.
 // Ported from the approved prototype's calc, dealCalc, plSum, paceData,
 // rowVal, and nwTot. Deals and activity come from Follow Up Boss
-// (leaderboard_deals); nurtures are the only activity an agent types in.
+// (leaderboard_deals); nurtures come from MOTIF entries (the nurtures table).
 
 export const ROYALTY = 3000
 // The first year agents can plan or track in My Business. Earlier years are
@@ -184,8 +184,9 @@ export function dealCalc(deal, division) {
 const monthOf = (d, year) => (d && Number(d.slice(0, 4)) === year ? Number(d.slice(5, 7)) - 1 : null)
 
 // Monthly activity counts and closed deals for one agent's deal rows in one year.
-export function fubActuals(deals, year) {
-  const months = Array.from({ length: 12 }, () => ({ set: 0, met: 0, clients: 0, uc: 0, closed: 0, deals: [] }))
+export function fubActuals(deals, year, nurtures) {
+  const months = Array.from({ length: 12 }, () => ({ nurture: 0, set: 0, met: 0, clients: 0, uc: 0, closed: 0, deals: [] }))
+  ;(nurtures || []).forEach(n => { const m = monthOf(n.nurture_date, year); if (m != null) months[m].nurture++ })
   ;(deals || []).forEach(d => {
     const add = (field, key) => { const m = monthOf(d[field], year); if (m != null) months[m][key]++ }
     add('appt_set_date', 'set'); add('appt_met_date', 'met'); add('signed_date', 'clients'); add('under_contract_date', 'uc')
@@ -199,7 +200,7 @@ export function fubActuals(deals, year) {
 export const nurturesOf = data => Array.from({ length: 12 }, (_, m) => num(((data.pace || {}).months || {})[m]?.nurture))
 
 export function monthActual(key, m, nurtures, act) {
-  if (key === 'nurture') return num(nurtures[m])
+  if (key === 'nurture') return num(act.months[m].nurture)
   return act.months[m][key]
 }
 

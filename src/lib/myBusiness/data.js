@@ -26,6 +26,15 @@ export async function loadDeals(fubIds) {
   return data || []
 }
 
+// MOTIF nurtures (the only nurtures that count). RLS returns your own, or everyone's for leaders.
+export async function loadNurtures(agentId) {
+  let q = supabase.from('nurtures').select('agent_id,nurture_date')
+  if (agentId) q = q.eq('agent_id', agentId)
+  const { data, error } = await q
+  if (error) throw error
+  return data || []
+}
+
 export async function loadMyPlans(userId) {
   const [{ data: plans, error }, { data: revs }] = await Promise.all([
     supabase.from('mb_plans').select('plan_year,data,committed_at,unlocked').eq('user_id', userId),

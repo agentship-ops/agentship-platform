@@ -1,89 +1,215 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import ComingSoon from '../ComingSoon'
-import MotifForm, { WeekBoxes } from './MotifForm'
+import MotifForm from './MotifForm'
+import { authHeader, GOLD, RED, GREEN, tone, s as ui } from './wtdUi'
 
-// Command Center, first slice: this week's nurture boxes and the + Nurture button.
-// Until MOTIF is switched on (wtd_settings.motif_live), only admins who can edit see this.
-// Everyone else keeps seeing the Coming Soon card.
+// Command Center: the agent's daily home. Layout follows Kalie's approved mockup,
+// in the platform's own look. Data comes from /api/nurture?action=setup.
 
-async function authHeader() {
-  const { data: { session } } = await supabase.auth.getSession()
-  return session ? { Authorization: `Bearer ${session.access_token}` } : {}
-}
+const DAYS = ['M', 'T', 'W', 'Th', 'F']
 
-export default function CommandCenter() {
-  const [setup, setSetup] = useState(null)
-  const [open, setOpen] = useState(false)
+export default function CommandCenter({ onNavigate }) {
+  const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
+  const [form, setForm] = useState(null) // null | { person?, source }
 
   async function load() {
     try {
       const r = await fetch('/api/nurture?action=setup', { headers: await authHeader() })
-      const data = await r.json()
-      setSetup(data)
-    } catch (e) {
-      setFailed(true)
-    }
+      setData(await r.json())
+    } catch (e) { setFailed(true) }
   }
   useEffect(() => { load() }, [])
 
-  if (failed || (setup && !setup.canUse)) {
-    return <ComingSoon title="Command Center" icon="ti-layout-dashboard" description="Your leads, calling queue, and pipeline. This is where you win the day." phase="Phase 2" />
+  if (failed || (data && !data.canUse)) {
+    return <ComingSoon title="Command Center" icon="ti-layout-dashboard" description="Your daily scoreboard and nurtures. Ask operations@agentship.com to link your Follow Up Boss account." phase="Almost ready" />
   }
-  if (!setup) return <div style={{ padding: 32, color: '#8A8A8A', fontFamily: 'Montserrat, sans-serif', fontSize: 13 }}>Loading…</div>
+  if (!data) return <div style={ui.loading}>Loading your day…</div>
 
-  const total = setup.week.total
-  const left = Math.max(0, 15 - total)
+  const total = data.week.total
+  const dateLine = new Date(data.today + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
+  const monthName = new Date(data.today + 'T12:00:00').toLocaleDateString('en-US', { month: 'long' })
+
+  async function dismiss(id) {
+    await supabase.from('nurture_prompts').update({ status: 'dismissed', resolved_at: new Date().toISOString() }).eq('id', id)
+    setData(d => ({ ...d, prompts: d.prompts.filter(p => p.id !== id) }))
+  }
+  async function runFromCard(card) {
+    try {
+      const r = await fetch(`/api/nurture?action=person&id=${card.fub_person_id}`, { headers: await authHeader() })
+      const j = await r.json()
+      setForm({ person: j.person, source: 'call_prompt' })
+    } catch (e) { setForm({ source: 'call_prompt' }) }
+  }
 
   return (
-    <div style={st.page}>
-      {!setup.live && (
-        <div style={st.adminBanner}>
-          <i className="ti ti-lock" aria-hidden="true" />
-          <span>Admin preview. Agents can’t see this yet. Nurtures you log here are real and update Follow Up Boss.</span>
-        </div>
-      )}
-
-      <div style={st.head}>
+    <div style={ui.page}>
+      <div style={ui.head}>
         <div>
-          <h1 style={st.title}>Command Center</h1>
-          {setup.practice && <div style={st.sub}>Practice run · counting starts Jan 1</div>}
+          <h1 style={ui.h1}>Command Center</h1>
+          <div style={ui.sub}>{data.name ? data.name + ' · ' : ''}{dateLine}{data.practice ? ' · Practice run, counting starts Jan 1' : ''}</div>
         </div>
-        <button onClick={() => setOpen(true)} style={st.addBtn}>
+        <button onClick={() => setForm({ source: 'command_center' })} style={ui.goldBtn}>
           <i className="ti ti-plus" aria-hidden="true" /> {total >= 15 ? 'Additional nurture' : 'Nurture'}
         </button>
       </div>
 
-      <WeekBoxes total={total} />
+      <div style={ui.grid}>
+        {/* 1. Monthly scoreboard */}
+        <section style={ui.card}>
+          <div style={ui.label}>{monthName} scoreboard</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Score title="Clients taken" value={data.score.taken} target={data.score.takenTarget} />
+            <Score title="Under contract" value={data.score.uc} target={data.score.ucTarget} />
+          </div>
+          <div style={ui.hint}>Target is your plan, with the standard as the floor.</div>
+        </section>
 
-      {total < 15 && (
-        <div style={st.note}>Only {left} more this week to earn Friday morning.</div>
-      )}
+        {/* 2. Chains */}
+        <section style={ui.card}>
+          <div style={ui.label}>Don't break the chain · Focus: Nurtures</div>
+          <Chain title={`vs. Standard · ${data.chains.standard.perWeek} a week`} c={data.chains.standard} />
+          {data.chains.goal
+            ? <Chain title={`vs. My Goal · ${data.chains.goal.perWeek} a week`} c={data.chains.goal} />
+            : <div style={ui.hint}>vs. My Goal starts when your committed plan for this year begins.</div>}
+        </section>
 
-      <div style={st.placeholder}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>Who to call today</div>
-        <div style={{ fontSize: 12, color: '#A8A8A8', lineHeight: 1.5 }}>Leads that need your attention right now will show up here. For scheduled follow-up, work your smart lists in Follow Up Boss.</div>
+        {/* 3. Today's 3 */}
+        <section style={ui.card}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <div style={ui.label}>Today's 3</div>
+            <div style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>{Math.min(total, 15)} of 15 this week</div>
+          </div>
+          {total >= 15 ? (
+            <div style={ui.banner}>
+              <i className="ti ti-sun" aria-hidden="true" style={{ fontSize: 22, color: GOLD }} />
+              <div><b>Friday morning earned.</b>{total > 15 ? ` ${total - 15} carry into next week.` : ''}</div>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                {[0, 1, 2].map(k => total + k).filter(i => i < 15).map(i => (
+                  <button key={i} onClick={() => setForm({ source: 'command_center' })} style={ui.emptyBox} aria-label={`Log nurture ${i + 1}`}>
+                    <i className="ti ti-plus" aria-hidden="true" style={{ fontSize: 20, color: GOLD }} />
+                    <span>Box {i + 1}</span>
+                  </button>
+                ))}
+              </div>
+              <div style={ui.hint}>Tap a box, pick the person from Follow Up Boss, run MOTIF. Same record as your Win the Day sheet.</div>
+            </>
+          )}
+          <WeekStrip total={total} />
+        </section>
+
+        {/* 4. Friday banner */}
+        {total < 15 && (
+          <section style={ui.banner}>
+            <i className="ti ti-sun" aria-hidden="true" style={{ fontSize: 22, color: GOLD }} />
+            <div><b>Only {15 - total} more this week.</b> <span style={ui.hint}>Hit 15 and Friday morning is yours. Extras carry forward.</span></div>
+          </section>
+        )}
+
+        {/* 5. Was this a nurture? */}
+        {data.prompts.length > 0 && (
+          <section style={ui.card}>
+            <div style={ui.label}>Was this a nurture?</div>
+            {data.prompts.map(p => (
+              <div key={p.id} style={ui.row}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{p.person_name || 'Contact in Follow Up Boss'}</div>
+                  <div style={ui.hint}>{Math.round(p.duration_sec / 60)} min call · {new Date(p.call_at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button style={ui.goldBtnSm} onClick={() => runFromCard(p)}>Run MOTIF</button>
+                  <button style={ui.ghostBtnSm} onClick={() => dismiss(p.id)}>Just a conversation</button>
+                </div>
+              </div>
+            ))}
+            <div style={ui.hint}>From Follow Up Boss calls of 90 seconds or more with someone not nurtured in the last year.</div>
+          </section>
+        )}
+
+        {/* 6. Who to call today */}
+        <section style={ui.dashed}>
+          <div style={{ fontWeight: 600 }}>Who to call today</div>
+          <div style={ui.hint}>Leads that need your attention right now will show up here. For scheduled follow-up, work your smart lists in Follow Up Boss.</div>
+          <div style={ui.hint}>No phone numbers here on purpose. Every call goes through Follow Up Boss so it's recorded and transcribed.</div>
+        </section>
+
+        {/* 7. This week's commitment */}
+        <section style={ui.dashed}>
+          <div style={{ fontWeight: 600 }}>This week's WIG commitment</div>
+          <div style={ui.hint}>Your commitment from Thursday's WIG and your current 1:1 action will pin here once meetings go live.</div>
+        </section>
       </div>
 
-      {open && (
+      {/* 8. Link to the sheet */}
+      <button onClick={() => onNavigate && onNavigate('wtd')} style={{ ...ui.ghostBtn, alignSelf: 'flex-start' }}>
+        <i className="ti ti-calendar-check" aria-hidden="true" /> Open my Win the Day sheet
+      </button>
+
+      {form && (
         <MotifForm
-          timeframes={setup.timeframes}
-          onClose={() => setOpen(false)}
-          onSaved={data => setSetup(prev => ({ ...prev, week: data.week }))}
+          timeframes={data.timeframes}
+          initialPerson={form.person}
+          source={form.source}
+          onClose={() => { setForm(null); load() }}
+          onSaved={() => load()}
         />
       )}
     </div>
   )
 }
 
-const st = {
-  page: { padding: '28px 32px', maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 16, fontFamily: 'Montserrat, sans-serif', color: '#FFFFFF' },
-  adminBanner: { display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 12, lineHeight: 1.5, color: '#E0C97A', background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.35)', borderRadius: 10, padding: '10px 12px' },
-  head: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
-  title: { fontSize: 22, fontWeight: 700, margin: 0 },
-  sub: { fontSize: 12, color: '#A8A8A8', marginTop: 4 },
-  addBtn: { minHeight: 44, padding: '0 18px', borderRadius: 10, border: 'none', background: '#C9A84C', color: '#0A0A0A', fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontFamily: 'Montserrat, sans-serif' },
-  note: { fontSize: 13, color: '#CFCFCF' },
-  placeholder: { padding: 16, border: '1px dashed #333', borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 6 },
+function Score({ title, value, target }) {
+  const t = tone(value, target)
+  return (
+    <div style={{ background: '#161616', borderRadius: 10, padding: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div style={{ fontSize: 12, color: '#CFCFCF' }}>{title}</div>
+      <div style={{ fontSize: 30, fontWeight: 700, color: t.color }}>{t.icon} {value}</div>
+      <div style={{ fontSize: 12, color: '#A8A8A8' }}>of {target}{value < target ? ` · ${target - value} behind` : value > target ? ` · ${value - target} ahead` : ' · on target'}</div>
+    </div>
+  )
+}
+
+function Chain({ title, c }) {
+  const style = st => ({
+    width: 34, height: 34, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
+    ...(st === 'held' ? { background: GOLD, color: '#0A0A0A' }
+      : st === 'broke' ? { border: `1.5px solid ${RED}`, color: RED }
+      : st === 'today' ? { border: '2px solid #FFFFFF', color: '#FFFFFF' }
+      : { border: '1px solid #444', color: '#777' }),
+  })
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+        <span style={{ fontWeight: 600 }}>{title}</span>
+        <span style={{ color: GOLD, fontWeight: 700 }}>{c.streak} day chain</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        {c.links.map((st, i) => <span key={i} style={style(st)} aria-label={`${DAYS[i]} ${st}`}>{DAYS[i]}</span>)}
+      </div>
+      <div style={{ fontSize: 13, color: '#CFCFCF' }}>{c.left ? <>Only <b style={{ color: GOLD }}>{c.left} more</b> this week</> : <span style={{ color: GREEN }}>Week won.</span>}</div>
+    </div>
+  )
+}
+
+function WeekStrip({ total }) {
+  const shown = Math.min(total, 15)
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
+      {['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, di) => (
+        <div key={d} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 3 }}>
+            {[0, 1, 2].map(k => {
+              const f = di * 3 + k < shown
+              return <span key={k} style={{ width: 14, height: 14, borderRadius: 3, background: f ? GOLD : 'transparent', border: `1px solid ${f ? GOLD : '#444'}` }} />
+            })}
+          </div>
+          <span style={{ fontSize: 11, color: '#A8A8A8' }}>{d}</span>
+        </div>
+      ))}
+    </div>
+  )
 }
