@@ -21,6 +21,7 @@ import {
 } from './_wtd/core.js'
 import { board } from './_wtd/board.js'
 import { buildSheet, savedMonths, frozenSheet, freezeLastMonth } from './_wtd/sheet.js'
+import { currentCommitment } from './_wtd/wig.js'
 
 const FIRST_MONTH = '2026-12' // MOTIF nurtures started here; earlier months have no nurture data.
 
@@ -48,13 +49,17 @@ export default async function handler(req, res) {
 
     if (action === 'setup') {
       if (!allowed) return res.status(200).json({ canUse: false, live: !!settings.motif_live })
-      const [tf, b] = await Promise.all([fub(teamKey, 'GET', 'timeframes?limit=100'), board(profile, today, teamKey)])
+      const [tf, b, wig] = await Promise.all([
+        fub(teamKey, 'GET', 'timeframes?limit=100'), board(profile, today, teamKey),
+        currentCommitment(profile, today).catch(() => null), // a WIG problem never blocks the Command Center
+      ])
       return res.status(200).json({
         canUse: true, live: !!settings.motif_live, today,
         practice: today < settings.counting_starts, countingStarts: settings.counting_starts,
         name: profile.first_name || '',
         timeframes: (tf.timeframes || []).map(t => ({ id: t.id, name: t.timeframe })),
         ...b,
+        wig,
       })
     }
 

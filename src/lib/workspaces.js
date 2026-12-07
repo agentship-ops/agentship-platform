@@ -56,6 +56,7 @@ export const LEADER_NAV = [
   { id: 'leader:home', label: 'Leader Home', icon: 'ti-home' },
   { id: 'leader:ask', label: 'Ask Agentship', icon: 'ti-sparkles' },
   { id: 'leader:myagents', label: 'My Agents', icon: 'ti-users-group' },
+  { id: 'leader:wig', label: 'WIG Mode', icon: 'ti-target-arrow' },
   { id: 'leader:recruits', label: 'My Recruits', icon: 'ti-user-plus' },
   { id: 'leader:pl', label: 'P&L', icon: 'ti-report-money' },
   { id: 'leader:library', label: 'Resource Library', icon: 'ti-folder' },

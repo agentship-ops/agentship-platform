@@ -195,7 +195,7 @@ export default function Sidebar({ open, activeView, setActiveView }) {
                     )}
                     {node.items.filter(item => !item.roles || item.roles.includes(accountType)).map(item => {
                       // My Business tabs use ids like "mybusiness:pace", so the nav item stays highlighted.
-                      const active = activeView === item.id || (item.id === 'mybusiness' && activeView.startsWith('mybusiness:'))
+                      const active = activeView === item.id || (item.id === 'mybusiness' && activeView.startsWith('mybusiness:')) || (item.id === 'wtd' && activeView === 'wtd:wig')
                       const showAgentshipCount =
                         item.id === 'ch-agentship' && agentshipUnread > 0 && activeView !== 'ch-agentship'
                       return (
