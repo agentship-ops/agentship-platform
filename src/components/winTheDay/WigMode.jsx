@@ -201,7 +201,7 @@ export default function WigMode() {
           <div style={{ ...ui.label, color: GOLD }}>Group health</div>
           <Line l="Seats" v={`${data.health.seats} of ${data.health.of} · splits at ${data.health.of + 1}`} />
           <Line l="Commitments kept, last 4 meetings" v={data.health.keptOf ? `${data.health.kept} of ${data.health.keptOf}` : '—'} />
-          <Line l="1:1s held vs cancelled (not prepared)" v="Starts with 1:1s" />
+          <Line l="1:1s held vs cancelled (not prepared), last 8 weeks" v={`${data.health.ooHeld || 0} held · ${data.health.ooNotPrepared || 0} cancelled`} />
           {data.health.leaderTrigger && <Line l="Collective leader trigger" v={data.health.leaderTrigger} last />}
           {edit && !m.cancelled && m.date >= data.today && (
             <button style={{ ...ui.ghostBtnSm, alignSelf: 'flex-start', marginTop: 4 }}

@@ -2,6 +2,7 @@
 // WIG meetings: the schedule, each agent's six numbers, commitments and commitment status.
 import { sb, addDays, dow } from './core.js'
 import { standardFor, planFor } from './board.js'
+import { easternNow, oneOnOneItems, stateOf } from './oneonone.js'
 
 export const SEATS = 12            // a group splits at 13
 export const RISK_WEEKS = 6        // commitment status looks back this far
@@ -133,6 +134,7 @@ export async function membersOf(cohortId, onDate) {
 // Everything one meeting needs, for the leader's WIG and the agent's view.
 export async function meetingBoard(cohort, meetingDate, today) {
   const step = 7 * (cohort.cadence_weeks || 1)
+  const now = easternNow()
   const [members, meetingRows, commitRows, leader] = await Promise.all([
     membersOf(cohort.id, meetingDate < today ? meetingDate : today),
     sb(`wig_meetings?cohort_id=eq.${cohort.id}&select=meeting_date,started_at,cancelled,cancelled_reason`),
@@ -142,7 +144,10 @@ export async function meetingBoard(cohort, meetingDate, today) {
   const cancelled = new Set((meetingRows || []).filter(m => m.cancelled).map(m => m.meeting_date))
   const thisMeeting = (meetingRows || []).find(m => m.meeting_date === meetingDate) || null
   const through = meetingDate < today ? meetingDate : today
-  const six = await sixNumbers(members, through)
+  const [six, ooRows] = await Promise.all([
+    sixNumbers(members, through),
+    members.length ? sb(`one_on_ones?agent_id=in.(${members.map(m => m.id).join(',')})&meeting_date=gte.${addDays(today, -7 * (RISK_WEEKS + 6))}&select=*`) : [],
+  ])
   const all = commitmentStates(commitRows || [], cohort, cancelled, today)
 
   const rows = members.map(m => {
@@ -158,7 +163,8 @@ export async function meetingBoard(cohort, meetingDate, today) {
       numbers: six.numbers[m.id],
       last: last ? { meetingDate: last.meeting_date, text: last.commitment, result: last.result || null, state: last.state } : null,
       now: { win: raw.win || '', lesson: raw.lesson || '', commitment: raw.commitment || '' },
-      status: statusOf(mine, today),
+      // Commitment status counts WIG commitments, 1:1 actions and 1:1 prep together.
+      status: statusOf([...mine, ...oneOnOneItems((ooRows || []).filter(o => o.agent_id === m.id), now)], today),
     }
   })
 
@@ -188,11 +194,22 @@ export async function meetingBoard(cohort, meetingDate, today) {
     health: {
       seats: members.length, of: SEATS,
       kept: recent.filter(c => c.state === 'done').length, keptOf: recent.length,
+      ...oneOnOneHealth(ooRows || [], now, today),
       leaderTrigger: cohort.division === 'collective' ? 'Named at 8 agents' : null,
     },
     // Every meeting so far plus the next one, newest first, for the meeting dropdown.
     meetings: meetingDates(cohort, nextMeeting(cohort, today)).reverse().slice(0, 26)
       .map(d => ({ date: d, cancelled: cancelled.has(d) })),
+  }
+}
+
+// 1:1s held vs cancelled for not being prepared, over the last 8 weeks.
+function oneOnOneHealth(rows, now, today) {
+  const since = addDays(today, -56)
+  const recent = rows.filter(o => o.meeting_date >= since && o.meeting_date <= today)
+  return {
+    ooHeld: recent.filter(o => stateOf(o, now) === 'held').length,
+    ooNotPrepared: recent.filter(o => stateOf(o, now) === 'not_prepared').length,
   }
 }
 
@@ -211,11 +228,21 @@ export function flagsFor(rows) {
 
 // The commitment an agent is working on right now, for the Command Center box.
 export async function currentCommitment(profile, today) {
-  const mem = await sb(`cohort_members?agent_id=eq.${profile.id}&left_at=is.null&select=cohort_id`) || []
-  if (!mem.length) return null
+  const [mem, oo] = await Promise.all([
+    sb(`cohort_members?agent_id=eq.${profile.id}&left_at=is.null&select=cohort_id`),
+    sb(`one_on_ones?agent_id=eq.${profile.id}&select=id,meeting_date,status,cancel_reason,submitted_at,action,action_result&order=meeting_date.desc&limit=12`),
+  ])
+  const now = easternNow()
+  const held = (oo || []).find(o => o.status === 'held' && o.action)
+  const upcoming = (oo || []).filter(o => o.meeting_date >= today && ['ready', 'not_yet'].includes(stateOf(o, now))).pop()
+  const oneOnOne = {
+    action: held && !held.action_result ? { text: held.action, madeAt: held.meeting_date } : null,
+    next: upcoming ? { date: upcoming.meeting_date, ready: !!upcoming.submitted_at } : null,
+  }
+  if (!mem || !mem.length) return oneOnOne.action || oneOnOne.next ? { group: null, nextMeeting: null, commitment: null, oneOnOne } : null
   const cohorts = await sb(`cohorts?id=in.(${mem.map(m => m.cohort_id).join(',')})&active=eq.true&select=*`) || []
   const cohort = cohorts[0]
-  if (!cohort) return null
+  if (!cohort) return oneOnOne.action || oneOnOne.next ? { group: null, nextMeeting: null, commitment: null, oneOnOne } : null
   const [rows, meetings] = await Promise.all([
     sb(`wig_commitments?agent_id=eq.${profile.id}&cohort_id=eq.${cohort.id}&commitment=not.is.null&meeting_date=lte.${today}&select=meeting_date,commitment,result&order=meeting_date.desc&limit=1`),
     sb(`wig_meetings?cohort_id=eq.${cohort.id}&cancelled=eq.true&select=meeting_date`),
@@ -224,6 +251,7 @@ export async function currentCommitment(profile, today) {
   const cancelled = new Set((meetings || []).map(m => m.meeting_date))
   const next = nextMeeting(cohort, today)
   return {
+    oneOnOne,
     group: cohort.name,
     nextMeeting: next,
     commitment: c ? { text: c.commitment, madeAt: c.meeting_date, due: dueDate(c, cohort, cancelled), result: c.result || null } : null,

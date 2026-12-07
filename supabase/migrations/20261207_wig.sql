@@ -47,3 +47,10 @@ alter table public.wig_commitments enable row level security;
 create policy wig_meetings_read on public.wig_meetings for select to authenticated using (true);
 create policy wig_commitments_read on public.wig_commitments for select to authenticated
   using (agent_id = auth.uid() or public.is_leader_or_admin());
+
+-- Added after launch: new tables here don't get the server's permissions automatically,
+-- so the API (service role) got "permission denied" until these grants were added.
+grant select, insert, update, delete on public.wig_meetings to service_role;
+grant select, insert, update, delete on public.wig_commitments to service_role;
+revoke all on public.wig_meetings from anon;
+revoke all on public.wig_commitments from anon;

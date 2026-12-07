@@ -138,7 +138,7 @@ export default function CommandCenter({ onNavigate }) {
         </section>
 
         {/* 7. This week's commitment */}
-        <WigCommitment wig={data.wig} onOpen={() => onNavigate && onNavigate('wtd:wig')} />
+        <WigCommitment wig={data.wig} onOpen={v => onNavigate && onNavigate(v)} />
       </div>
 
       {/* 8. Link to the sheet */}
@@ -211,32 +211,46 @@ function WeekStrip({ total }) {
   )
 }
 
-// 7. The commitment the agent made at their last WIG, due at the next one.
+// 7. Commitments: the one from the last WIG and the action from the last 1:1, plus the next 1:1.
 function WigCommitment({ wig, onOpen }) {
   const day = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
   if (!wig) {
     return (
       <section style={ui.dashed}>
-        <div style={{ fontWeight: 600 }}>My WIG commitment</div>
-        <div style={ui.hint}>Once you’re in a WIG group, the commitment you make there pins here.</div>
+        <div style={{ fontWeight: 600 }}>My commitments</div>
+        <div style={ui.hint}>Your WIG commitment and your 1:1 action pin here.</div>
       </section>
     )
   }
   const c = wig.commitment
-  const open = c && !c.result
+  const oo = wig.oneOnOne || {}
   return (
     <section style={ui.card}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <div style={{ ...ui.label, color: GOLD }}>My WIG commitment</div>
-        <div style={ui.hint}>Next {wig.group}: {day(wig.nextMeeting)}</div>
+      <div style={{ ...ui.label, color: GOLD }}>My commitments</div>
+      {wig.group && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, fontWeight: 700 }}>WIG</span><span style={ui.hint}>Next {wig.group}: {day(wig.nextMeeting)}</span>
+          </div>
+          {c ? (
+            <>
+              <div style={{ fontSize: 15, lineHeight: 1.45 }}>{c.text}</div>
+              <div style={ui.hint}>{!c.result ? `Made ${day(c.madeAt)}. Due ${day(c.due)}.` : `Marked ${c.result === 'done' ? 'kept' : 'missed'} at the WIG.`}</div>
+            </>
+          ) : <div style={ui.hint}>No commitment yet. You’ll make one at your next WIG.</div>}
+        </div>
+      )}
+      <div style={{ borderTop: wig.group ? '1px solid #2a2a2a' : 'none', paddingTop: wig.group ? 10 : 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, fontWeight: 700 }}>1:1</span>
+          <span style={ui.hint}>{oo.next ? `Next 1:1: ${day(oo.next.date)} · prep ${oo.next.ready ? 'in' : 'due 8:00 PM the night before'}` : 'No 1:1 scheduled'}</span>
+        </div>
+        {oo.action ? <div style={{ fontSize: 15, lineHeight: 1.45 }}>{oo.action.text}</div> : <div style={ui.hint}>Your leader writes one action at each 1:1.</div>}
       </div>
-      {c ? (
-        <>
-          <div style={{ fontSize: 15, lineHeight: 1.45 }}>{c.text}</div>
-          <div style={ui.hint}>{open ? `Made ${day(c.madeAt)}. Due ${day(c.due)}.` : `Marked ${c.result === 'done' ? 'kept' : 'missed'} at the WIG.`}</div>
-        </>
-      ) : <div style={ui.hint}>No commitment yet. You’ll make one at your next WIG.</div>}
-      <button onClick={onOpen} style={{ ...ui.ghostBtnSm, alignSelf: 'flex-start' }}>Open my WIG</button>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {wig.group && <button onClick={() => onOpen('wtd:wig')} style={ui.ghostBtnSm}>Open my WIG</button>}
+        <button onClick={() => onOpen('wtd:oo')} style={ui.ghostBtnSm}>{oo.next && !oo.next.ready ? 'Do my 1:1 prep' : 'Open my 1:1'}</button>
+      </div>
     </section>
   )
 }

@@ -8,6 +8,7 @@
 //   POST { action: 'save', cohortId, agentId, meetingDate, win?, lesson?, commitment? }
 //   POST { action: 'mark', cohortId, agentId, meetingDate, result }    result: done | missed | cause | null
 //   POST { action: 'start' | 'cancel' | 'restore', cohortId, meetingDate, reason? }
+//   1:1s: every action starting with "oo" (see api/_wtd/oneonone-api.js)
 //
 // Who can do what:
 //   Leaders see and run the groups they lead; admins see every group. View-only accounts can look, not change.
@@ -16,6 +17,7 @@
 
 import { env, sb, personFromRequest, easternToday } from './_wtd/core.js'
 import { cohortsFor, meetingBoard, nextMeeting, statusOf, commitmentStates } from './_wtd/wig.js'
+import { handleOneOnOne, remindPrep } from './_wtd/oneonone-api.js'
 
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '')
 const clip = (s, n = 500) => (s == null ? null : String(s).trim().slice(0, n) || null)
@@ -28,10 +30,18 @@ export default async function handler(req, res) {
   const today = easternToday()
 
   try {
+    // Scheduled: the hourly 1:1 prep reminder.
+    if (action === 'oo_remind') {
+      if (!req.headers['x-push-secret'] || req.headers['x-push-secret'] !== process.env.PUSH_HOOK_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      return res.status(200).json(await remindPrep())
+    }
+
     const profile = await personFromRequest(req)
     if (!profile) return res.status(401).json({ error: 'Please sign in again.' })
     const isLeader = ['leader', 'admin'].includes(profile.account_type)
     const canEdit = isLeader && !profile.view_only
+
+    if (action.startsWith('oo')) return res.status(200).json(await handleOneOnOne(action, req, profile, today))
 
     if (action === 'leader') {
       if (!isLeader) throw fail(403, 'Running a WIG is for leaders.')

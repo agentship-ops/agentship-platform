@@ -8,6 +8,8 @@ import { fubActuals, activityYtd, dealSum, monthActual, U, R, $f, FIRST_PLAN_YEA
 import { fubIdMap, DEAL_FIELDS } from '../../lib/myBusiness/data'
 import LeaderCard from './LeaderCard'
 import { MonthSelect, PaceTag, notStarted } from './ui'
+import OneOnOnePanel from '../winTheDay/OneOnOnePanel'
+import { ooGet, fmtDate, pill, STATE_COLOR } from '../winTheDay/ooUi'
 import './mb.css'
 
 // The lane set on the person's profile wins; otherwise the lane they picked in their plan.
@@ -34,6 +36,10 @@ export default function MyAgents() {
   const [unlocked, setUnlocked] = useState(null)
   const [laneFilter, setLaneFilter] = useState('all')
   const [sort, setSort] = useState({ key: 'lane', dir: 1 })
+  const [ooNext, setOoNext] = useState({})   // agent id -> { date, state } for the Next 1:1 column
+  const [ooOpen, setOoOpen] = useState(null) // agent whose 1:1 panel is open
+  const loadOo = () => ooGet({ action: 'oo_roster' }).then(j => setOoNext(j.next || {})).catch(() => {})
+  useEffect(() => { loadOo() }, [])
 
   useEffect(() => {
     let alive = true
@@ -168,10 +174,10 @@ export default function MyAgents() {
   return (
     <div className="mb"><div className="wrap single"><div className="main">
       <p className="kicker">Leader view</p><h1>My Agents</h1>
-      <p className="lede">Everyone's business at a glance. Click a column heading to sort by it, or a name to open their business plan.</p>
+      <p className="lede">Everyone's business at a glance. Click a column heading to sort by it, a name to open their business plan, or Next 1:1 to open their 1:1.</p>
       {header}
       <div className="tbl-wrap"><table>
-        <thead><tr>{sortTh('name', 'Agent')}{sortTh('lane', 'Lane')}{sortTh('closings', 'Closings YTD / plan')}{sortTh('gci', 'GCI YTD / plan')}{sortTh('appts', 'Appts set this month / goal')}{sortTh('pace', 'Pace')}</tr></thead>
+        <thead><tr>{sortTh('name', 'Agent')}{sortTh('lane', 'Lane')}{sortTh('closings', 'Closings YTD / plan')}{sortTh('gci', 'GCI YTD / plan')}{sortTh('appts', 'Appts set this month / goal')}{sortTh('pace', 'Pace')}<th>Next 1:1</th></tr></thead>
         <tbody>{sorted.map(r => pending ? (
           // Before the plan year begins there is nothing to compare yet, so the
           // numbers stay blank; the agent's card still shows their full plan.
@@ -179,6 +185,7 @@ export default function MyAgents() {
             <td><button type="button" className="linkbtn" onClick={() => setSel(r.p.id)}>{fullName(r.p)}</button></td>
             <td>{laneLabel(r.p.division || r.s?.division || r.g?.lane)}</td><td>—</td><td>—</td><td>—</td>
             <td>{r.noPlan ? <span className="tag">No plan yet</span> : <PaceTag year={year} />}</td>
+            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => setOoOpen(o => (o === r.p.id ? null : r.p.id))} /></td>
           </tr>
         ) : (
           <tr key={r.p.id}>
@@ -190,9 +197,23 @@ export default function MyAgents() {
                 <td>{R(r.ytd.closed)} / {U(r.cT)}</td><td>{$f(r.inc.gci)} / {$f(r.gT)}</td><td>{r.setAct} / {r.setGoal}</td>
                 <td><PaceTag on={r.onAll} year={year} /></td></>
             )}
+            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => setOoOpen(o => (o === r.p.id ? null : r.p.id))} /></td>
           </tr>
         ))}</tbody>
       </table></div>
+      {ooOpen && <OneOnOnePanel agentId={ooOpen} onClose={() => setOoOpen(null)} onChanged={loadOo} />}
     </div></div></div>
+  )
+}
+
+// Next 1:1 column: the date and whether prep is in, or "Set date". Opens the 1:1 panel.
+function OoCell({ n, open, onClick }) {
+  const label = n ? `${fmtDate(n.date, { month: 'short', day: 'numeric' })} · ${n.state === 'ready' ? 'Ready' : 'Not yet'}` : 'Set date'
+  const color = n ? STATE_COLOR[n.state] : '#A8A8A8'
+  return (
+    <button type="button" onClick={onClick} aria-expanded={open}
+      style={{ ...pill(color), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif', background: open ? `${color}33` : `${color}1A` }}>
+      <i className={`ti ${n ? (n.state === 'ready' ? 'ti-check' : 'ti-clock') : 'ti-calendar-plus'}`} aria-hidden="true" /> {label}
+    </button>
   )
 }

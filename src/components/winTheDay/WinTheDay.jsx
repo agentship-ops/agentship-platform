@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../../lib/AuthContext'
 import WinTheDaySheet from './WinTheDaySheet'
 import WigAgent from './WigAgent'
+import OneOnOneAgent from './OneOnOneAgent'
 import { authHeader, GOLD, s as ui } from './wtdUi'
 
-// Win the Day in My Tools: the monthly sheet, and the agent's WIG view as a second tab.
+// Win the Day in My Tools: the monthly sheet, the agent's WIG view, and their 1:1.
 // Leaders and admins get a "Viewing" picker so they can open any agent's sheet and WIG.
-const TABS = [['sheet', 'My sheet'], ['wig', 'WIG']]
+const TABS = [['sheet', 'My sheet'], ['wig', 'WIG'], ['oo', '1:1']]
 
 export default function WinTheDay({ initialTab }) {
   const { profile } = useAuth()
   const isLeader = ['leader', 'admin'].includes(profile?.account_type)
-  const [tab, setTab] = useState(initialTab === 'wig' ? 'wig' : 'sheet')
+  const [tab, setTab] = useState(['wig', 'oo'].includes(initialTab) ? initialTab : 'sheet')
   const [people, setPeople] = useState(null) // { self, groups: [{ id, name, people: [{ id, name }] }] }
   const [agent, setAgent] = useState(null)   // null = myself
 
@@ -65,5 +66,6 @@ export default function WinTheDay({ initialTab }) {
     </div>
   )
   if (tab === 'sheet') return <><div style={{ padding: '20px 32px 0', maxWidth: 980 }}>{bar}</div><WinTheDaySheet key={agent || 'me'} agentId={agent || undefined} /></>
+  if (tab === 'oo') return <div style={{ ...ui.page, maxWidth: 1180 }}>{bar}<OneOnOneAgent key={agent || 'me'} agentId={agent || undefined} /></div>
   return <div style={ui.page}>{bar}<WigAgent key={agent || 'me'} agentId={agent || undefined} /></div>
 }
