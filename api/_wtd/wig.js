@@ -130,7 +130,7 @@ export async function membersOf(cohortId, onDate) {
   return people.sort((a, b) => (a.first_name || '').localeCompare(b.first_name || '') || (a.last_name || '').localeCompare(b.last_name || ''))
 }
 
-// Everything one meeting needs, for the leader's WIG Mode and the agent's view.
+// Everything one meeting needs, for the leader's WIG and the agent's view.
 export async function meetingBoard(cohort, meetingDate, today) {
   const step = 7 * (cohort.cadence_weeks || 1)
   const [members, meetingRows, commitRows, leader] = await Promise.all([

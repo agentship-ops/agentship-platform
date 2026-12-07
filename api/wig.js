@@ -1,7 +1,7 @@
 // api/wig.js
 // WIG meetings. Signed-in requests only (Supabase token in the Authorization header).
 //
-//   GET  ?action=leader[&cohort=<id>][&date=YYYY-MM-DD]   WIG Mode: the group's numbers, commitments, flags, health
+//   GET  ?action=leader[&cohort=<id>][&date=YYYY-MM-DD]   the leader's WIG: the group's numbers, commitments, flags, health
 //   GET  ?action=agent[&date=YYYY-MM-DD]                  the agent's WIG view: their numbers, commitments, the room
 //   POST { action: 'save', cohortId, agentId, meetingDate, win?, lesson?, commitment? }
 //   POST { action: 'mark', cohortId, agentId, meetingDate, result }    result: done | missed | cause | null
@@ -32,7 +32,7 @@ export default async function handler(req, res) {
     const canEdit = isLeader && !profile.view_only
 
     if (action === 'leader') {
-      if (!isLeader) throw fail(403, 'WIG Mode is for leaders.')
+      if (!isLeader) throw fail(403, 'Running a WIG is for leaders.')
       const groups = await cohortsFor(profile)
       if (!groups.length) return res.status(200).json({ groups: [], canEdit, today })
       const cohort = groups.find(g => g.id === req.query.cohort) || groups[0]

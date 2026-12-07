@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { authHeader, GOLD, tone, s as ui } from './wtdUi'
 
-// WIG Mode: the leader runs the weekly (or every-other-week) WIG from here.
+// WIG (leader view): the leader runs the weekly (or every-other-week) WIG from here.
 // Layout follows Kalie's approved mockup, in the platform's own look.
 // Data comes from /api/wig?action=leader.
 
@@ -40,15 +40,15 @@ export default function WigMode() {
       if (d) q.set('date', d)
       const r = await fetch('/api/wig?' + q, { headers: await authHeader() })
       const j = await r.json()
-      if (!r.ok) throw new Error(j.error || 'Could not load WIG Mode.')
+      if (!r.ok) throw new Error(j.error || 'Could not load the WIG.')
       setData(j); setErr(''); setDrafts({})
     } catch (e) { setErr(e.message) }
   }
   useEffect(() => { load() }, [cohort, date]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err) return <div style={ui.loading}>{err}</div>
-  if (!data) return <div style={ui.loading}>Loading WIG Mode…</div>
-  if (!data.groups.length) return <div style={ui.page}><h1 style={ui.h1}>WIG Mode</h1><div style={ui.hint}>You don’t lead a WIG group yet. Ask operations@agentship.com to set one up.</div></div>
+  if (!data) return <div style={ui.loading}>Loading the WIG…</div>
+  if (!data.groups.length) return <div style={ui.page}><h1 style={ui.h1}>WIG</h1><div style={ui.hint}>You don’t lead a WIG group yet. Ask operations@agentship.com to set one up.</div></div>
 
   const m = data.meeting
   const edit = data.canEdit
@@ -83,8 +83,7 @@ export default function WigMode() {
     <div style={{ ...ui.page, maxWidth: 1240 }}>
       <div style={ui.head}>
         <div>
-          <div style={ui.label}>WIG Mode</div>
-          <h1 style={{ ...ui.h1, marginTop: 4 }}>{data.cohort.name}</h1>
+          <h1 style={ui.h1}>{data.cohort.name}</h1>
           <div style={ui.sub}>
             {long(m.date)} · 30 minutes · {data.cohort.cadence}{data.cohort.leader ? ` · Led by ${data.cohort.leader}` : ''} · {data.health.seats} of {data.health.of} seats
           </div>

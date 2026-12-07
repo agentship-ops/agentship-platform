@@ -24,7 +24,7 @@ export default function LeaderPortal({ view, isLeader }) {
   }
   if (view === 'leader:wig') {
     if (isLeader) return <WigMode />
-    return <ComingSoon title="WIG Mode" icon="ti-target-arrow" description="Run your group's WIG: numbers first, commitments kept or missed, one commitment each." phase="Coming Soon" />
+    return <ComingSoon title="WIG" icon="ti-target-arrow" description="Run your group's WIG: numbers first, commitments kept or missed, one commitment each." phase="Coming Soon" />
   }
   // Resource Library checks access on the server, so it is safe to render here.
   if (view === 'leader:library') return <ResourceLibrary />
