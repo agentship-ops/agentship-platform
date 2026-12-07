@@ -12,7 +12,7 @@ const LABELS = [['n', 'Nurtures', 'Nur'], ['set', 'Appts set', 'Set'], ['met', '
 const RESULT = { done: ['Did it', GOLD, '#0A0A0A'], missed: ['Didn’t', '#F08A8A', '#0A0A0A'], cause: ['Didn’t · for cause', '#555', '#FFFFFF'] }
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]) }
 
-export default function WigAgent() {
+export default function WigAgent({ agentId }) {
   const [date, setDate] = useState(null)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -25,6 +25,7 @@ export default function WigAgent() {
       try {
         const q = new URLSearchParams({ action: 'agent' })
         if (date) q.set('date', date)
+        if (agentId) q.set('agent', agentId)
         const r = await fetch('/api/wig?' + q, { headers: await authHeader() })
         const j = await r.json()
         if (!r.ok) throw new Error(j.error || 'Could not load your WIG.')
@@ -34,11 +35,15 @@ export default function WigAgent() {
       } catch (e) { if (alive) setErr(e.message) }
     })()
     return () => { alive = false }
-  }, [date])
+  }, [date, agentId])
 
   if (err) return <div style={ui.loading}>{err}</div>
   if (!data) return <div style={ui.loading}>Loading your WIG…</div>
-  if (!data.inGroup || !data.me) return <div style={ui.dashed}><b>You’re not in a WIG group yet.</b><div style={ui.hint}>Your leader will add you.</div></div>
+  if (!data.inGroup || !data.me) {
+    return data.self
+      ? <div style={ui.dashed}><b>You’re not in a WIG group.</b><div style={ui.hint}>Leaders and admins: pick an agent in Viewing to see their WIG.</div></div>
+      : <div style={ui.dashed}><b>{data.name || 'This agent'} isn’t in a WIG group yet.</b><div style={ui.hint}>Groups are set up by operations@agentship.com.</div></div>
+  }
 
   const m = data.meeting
   const me = data.me
@@ -65,7 +70,7 @@ export default function WigAgent() {
           <h2 style={{ ...ui.h1, fontSize: 20 }}>{data.cohort.name}</h2>
           <div style={ui.sub}>
             {fmt(m.date, { weekday: 'long', month: 'short', day: 'numeric' })}
-            {m.cancelled ? ' · No WIG this time' : data.readOrder ? ` · You read ${ord(data.readOrder)}` : ''}
+            {m.cancelled ? ' · No WIG this time' : data.readOrder ? ` · ${data.self ? 'You read' : data.name + ' reads'} ${ord(data.readOrder)}` : ''}
             {m.started && !m.cancelled ? ' · Live now' : ''}
           </div>
         </div>
@@ -75,6 +80,13 @@ export default function WigAgent() {
           </select>
         )}
       </div>
+
+      {!data.self && (
+        <div style={{ ...ui.banner, fontSize: 13 }}>
+          <i className="ti ti-eye" aria-hidden="true" style={{ color: GOLD, fontSize: 18 }} />
+          <div>You’re viewing <b>{data.name}</b>’s WIG, exactly as they see it. To mark or change commitments, use WIG in the Leader Portal.</div>
+        </div>
+      )}
 
       {m.cancelled && (
         <div style={ui.banner}>
@@ -134,7 +146,7 @@ export default function WigAgent() {
             {me.now.commitment && me.now.commitment === form.commitment ? 'Locked in' : 'Lock it in'}
           </button>
         )}
-        {!write && <div style={ui.hint}>This meeting is closed. Ask your leader if something needs to change.</div>}
+        {!write && data.self && <div style={ui.hint}>This meeting is closed. Ask your leader if something needs to change.</div>}
         {note && <div role="status" style={{ ...ui.hint, color: GOLD }}>{note}</div>}
       </section>
 
@@ -145,7 +157,7 @@ export default function WigAgent() {
             <span>Agent</span>{LABELS.map(([k, , s]) => <span key={k}>{s}</span>)}
           </div>
           {data.room.map(r => (
-            <div key={r.id} style={{ ...roomGrid, minHeight: 40, borderBottom: '1px solid #2a2a2a', ...(r.name === 'You' ? { background: '#262626', margin: '0 -12px', padding: '0 12px' } : {}) }}>
+            <div key={r.id} style={{ ...roomGrid, minHeight: 40, borderBottom: '1px solid #2a2a2a', ...(r.isMe ? { background: '#262626', margin: '0 -12px', padding: '0 12px' } : {}) }}>
               <span style={{ fontSize: 12, fontWeight: 600 }}>{r.name}</span>
               {LABELS.map(([k]) => { const x = r.numbers[k]; return <span key={k} style={{ fontSize: 13, fontWeight: 700, color: tone(x.v, x.t).color }}>{x.v}</span> })}
             </div>

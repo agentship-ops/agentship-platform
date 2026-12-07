@@ -2,7 +2,9 @@
 // WIG meetings. Signed-in requests only (Supabase token in the Authorization header).
 //
 //   GET  ?action=leader[&cohort=<id>][&date=YYYY-MM-DD]   the leader's WIG: the group's numbers, commitments, flags, health
-//   GET  ?action=agent[&date=YYYY-MM-DD]                  the agent's WIG view: their numbers, commitments, the room
+//   GET  ?action=agent[&date=YYYY-MM-DD][&agent=<id>]     the agent's WIG view: their numbers, commitments, the room
+//                                                         (leaders and admins can open any agent's view with &agent)
+//   GET  ?action=people                                   leaders and admins: everyone they can view, by group
 //   POST { action: 'save', cohortId, agentId, meetingDate, win?, lesson?, commitment? }
 //   POST { action: 'mark', cohortId, agentId, meetingDate, result }    result: done | missed | cause | null
 //   POST { action: 'start' | 'cancel' | 'restore', cohortId, meetingDate, reason? }
@@ -41,22 +43,41 @@ export default async function handler(req, res) {
       return res.status(200).json({ today, canEdit, groups: groups.map(g => ({ id: g.id, name: g.name })), ...board })
     }
 
+    if (action === 'people') {
+      if (!isLeader) throw fail(403, 'Not allowed.')
+      const { groups } = await viewable(profile)
+      return res.status(200).json({ self: profile.id, groups })
+    }
+
     if (action === 'agent') {
-      const mem = await sb(`cohort_members?agent_id=eq.${profile.id}&left_at=is.null&select=cohort_id`) || []
+      // Leaders and admins can open any agent's view. Everyone else sees their own.
+      let who = profile
+      const asked = (req.query.agent || '').toString()
+      if (asked && asked !== profile.id) {
+        if (!isLeader) throw fail(403, 'Not allowed.')
+        const { ids } = await viewable(profile)
+        if (!ids.has(asked)) throw fail(403, 'You can’t view that agent.')
+        const [p] = await sb(`profiles?id=eq.${encodeURIComponent(asked)}&select=id,first_name,last_name`) || []
+        if (!p) throw fail(404, 'Agent not found.')
+        who = p
+      }
+      const self = who.id === profile.id
+      const mem = await sb(`cohort_members?agent_id=eq.${who.id}&left_at=is.null&select=cohort_id`) || []
       const groups = mem.length ? await sb(`cohorts?id=in.(${mem.map(m => m.cohort_id).join(',')})&active=eq.true&select=*`) || [] : []
       const cohort = groups[0]
-      if (!cohort) return res.status(200).json({ inGroup: false, today })
+      if (!cohort) return res.status(200).json({ inGroup: false, today, self, name: who.first_name || '' })
       const current = nextMeeting(cohort, today)
       const date = isDate(req.query.date) && req.query.date <= current ? req.query.date : current
       const board = await meetingBoard(cohort, date, today)
-      const me = board.rows.find(r => r.id === profile.id)
+      const me = board.rows.find(r => r.id === who.id)
       // Agents see the room's numbers only: no one else's commitments, wins, lessons or status.
-      const room = board.rows.map(r => ({ id: r.id, name: r.id === profile.id ? 'You' : r.first, numbers: r.numbers }))
-      const mine = await sb(`wig_commitments?agent_id=eq.${profile.id}&cohort_id=eq.${cohort.id}&commitment=not.is.null&select=meeting_date,commitment,result&order=meeting_date.desc&limit=12`) || []
+      const room = board.rows.map(r => ({ id: r.id, name: r.id === who.id ? (self ? 'You' : r.first) : r.first, isMe: r.id === who.id, numbers: r.numbers }))
+      const mine = await sb(`wig_commitments?agent_id=eq.${who.id}&cohort_id=eq.${cohort.id}&commitment=not.is.null&select=meeting_date,commitment,result&order=meeting_date.desc&limit=12`) || []
       return res.status(200).json({
-        inGroup: true, today,
+        inGroup: true, today, self, name: who.first_name || '',
         cohort: board.cohort, meeting: board.meeting, range: board.range, meetings: board.meetings.filter(m => m.date <= current),
-        canWrite: date === current && !board.meeting.cancelled,
+        // Viewing someone else is look-only here; leaders change commitments in WIG.
+        canWrite: self && date === current && !board.meeting.cancelled,
         readOrder: me ? board.rows.indexOf(me) + 1 : null,
         me: me || null,
         history: mine.map(c => ({ meetingDate: c.meeting_date, text: c.commitment, result: c.result })),
@@ -121,4 +142,21 @@ export default async function handler(req, res) {
   } catch (e) {
     return res.status(e.status || 500).json({ error: String(e.message || e) })
   }
+}
+
+// Everyone a leader or admin can view: members of the groups they can see, plus (for admins)
+// every agent linked to Follow Up Boss who isn't in a group yet.
+async function viewable(profile) {
+  const groups = await cohortsFor(profile)
+  const mem = groups.length ? await sb(`cohort_members?cohort_id=in.(${groups.map(g => g.id).join(',')})&left_at=is.null&select=cohort_id,agent_id`) || [] : []
+  const extra = profile.account_type === 'admin' ? await sb('profiles?or=(fub_user_id.not.is.null,division.not.is.null)&select=id') || [] : []
+  const idList = [...new Set([...mem.map(m => m.agent_id), ...extra.map(p => p.id)])]
+  const people = idList.length ? await sb(`profiles?id=in.(${idList.join(',')})&select=id,first_name,last_name`) || [] : []
+  const name = id => { const p = people.find(x => x.id === id); return p ? `${p.first_name || ''} ${p.last_name || ''}`.trim() : '' }
+  const byName = (a, b) => a.name.localeCompare(b.name)
+  const inGroup = new Set(mem.map(m => m.agent_id))
+  const out = groups.map(g => ({ id: g.id, name: g.name, people: mem.filter(m => m.cohort_id === g.id).map(m => ({ id: m.agent_id, name: name(m.agent_id) })).sort(byName) }))
+  const others = idList.filter(id => !inGroup.has(id)).map(id => ({ id, name: name(id) })).filter(p => p.name).sort(byName)
+  if (others.length) out.push({ id: 'none', name: 'Not in a WIG group', people: others })
+  return { groups: out, ids: new Set(idList) }
 }
