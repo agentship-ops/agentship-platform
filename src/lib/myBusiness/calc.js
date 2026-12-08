@@ -51,6 +51,10 @@ export const FUNNEL = [
   ['uc', 'Under Contract', 'Under Contract to Closed', 90],
 ]
 export const STD_FUNNEL = { uc: 90, clients: 75, met: 50, set: 50, nurture: 25 }
+// Program plans run on the Agentship standard rates; only Collective agents set their own
+// (Kalie's My Plan mockup, confirmed by Melissa Dec 8, 2026). What if? is open to everyone.
+export const ratesLocked = data => (data && data.profile && data.profile.division) === 'program'
+export const planFunnel = data => (ratesLocked(data) ? { ...STD_FUNNEL } : data.funnel)
 export const ACT = [['nurture', 'Nurtures'], ['set', 'Appointments Set'], ['met', 'Appointments Gone On'], ['clients', 'Clients Taken'], ['uc', 'Under Contract'], ['closed', 'Closings']]
 export const STEPS = ['Start', 'Financial Clarity', 'Net Worth', 'Life by Design', 'Cost of Living', 'Business Expenses', 'Your Business', 'Your Activity', 'Accountability', 'Your Plan']
 export const STAGES = [['nurture', 'set', 'Nurtures to Appointments Set'], ['set', 'met', 'Appointments Set to Gone On'], ['met', 'clients', 'Appointments Gone On to Clients'], ['clients', 'uc', 'Clients to Under Contract'], ['uc', 'closed', 'Under Contract to Closed']]
@@ -137,6 +141,60 @@ export function lastMonth(data, g) {
 }
 
 /* ---------- plan math ---------- */
+// Work backward from closings through the five conversion rates.
+// A rate can't be above 100% (or 90% for Under Contract to Closed); otherwise an
+// earlier stage would need fewer people than a later one.
+export function chainFor(tx, funnel) {
+  const r = key => capRate(funnel[key], key) / 100 || 1
+  const chain = { closed: tx }
+  chain.uc = tx / r('uc')
+  chain.clients = chain.uc / r('clients')
+  chain.met = chain.clients / r('met')
+  chain.set = chain.met / r('set')
+  chain.nurture = chain.set / r('nurture')
+  return chain
+}
+
+// The Agentship standard floors. The live numbers come from the standards table
+// (the same ones Win the Day and WIG use); these are only the fallback.
+export const STD_FLOOR = { nurtures_per_week: 15, appts_set_per_week: 4, appts_held_per_week: 2, taken_per_month_phase1: 1, capacity_flag_closings: 36 }
+
+// "What it takes": each stage per year, month and week, and the agent's target,
+// which is the plan or the standard, whichever is higher. carried = the standard is higher.
+export function whatItTakes(chain, std = STD_FLOOR) {
+  const wk = (key, floor) => { const plan = U((chain[key] || 0) / 52); return { target: Math.max(plan, floor || 0), unit: 'week', carried: !!floor && floor > plan } }
+  const mo = (key, floor) => { const plan = U((chain[key] || 0) / 12); return { target: Math.max(plan, floor || 0), unit: 'month', carried: !!floor && floor > plan } }
+  const T = {
+    nurture: wk('nurture', std.nurtures_per_week), set: wk('set', std.appts_set_per_week), met: wk('met', std.appts_held_per_week),
+    clients: mo('clients', std.taken_per_month_phase1), uc: mo('uc'), closed: mo('closed'),
+  }
+  return ACT.map(([key, label]) => ({ key, label, year: R(chain[key] || 0), month: U((chain[key] || 0) / 12), week: U((chain[key] || 0) / 52), ...T[key] }))
+}
+
+// The agent's own conversion rates over the last 12 months, from Follow Up Boss deals
+// and MOTIF nurtures. A stage with fewer than MIN_RATE_BASE at its start is left out
+// (too little to trust), so the plan keeps its own rate there.
+export const MIN_RATE_BASE = 5
+export function trailingRates(deals, nurtures, today = new Date()) {
+  const to = today.toISOString().slice(0, 10)
+  const from = new Date(today.getTime() - 365 * 86400000).toISOString().slice(0, 10)
+  const inWin = d => d && d >= from && d <= to
+  const n = {
+    nurture: (nurtures || []).filter(x => inWin(x.nurture_date)).length,
+    set: (deals || []).filter(d => inWin(d.appt_set_date)).length,
+    met: (deals || []).filter(d => inWin(d.appt_met_date)).length,
+    clients: (deals || []).filter(d => inWin(d.signed_date)).length,
+    uc: (deals || []).filter(d => inWin(d.under_contract_date)).length,
+    closed: (deals || []).filter(d => inWin(d.closed_date)).length,
+  }
+  const rates = {}
+  STAGES.forEach(([fromKey, toKey]) => {
+    const r = n[fromKey] >= MIN_RATE_BASE ? Math.round((n[toKey] / n[fromKey]) * 100) : null
+    rates[fromKey] = r == null || r <= 0 ? null : Math.min(MAX_RATE[fromKey] ?? 100, r)
+  })
+  return { rates, counts: n, any: Object.values(rates).some(v => v != null) }
+}
+
 export function calc(data) {
   const a = LBD.reduce((s, [k]) => s + (data.lbd[k] || []).reduce((t, r) => t + num(r.c), 0), 0)
   const monthly = data.col.reduce((s, r) => s + (r.f === 'yr' ? num(r.v) / 12 : num(r.v)), 0)
@@ -153,15 +211,7 @@ export function calc(data) {
   const need = income + bizYr + kw
   const tx = blended > 0 && income > 0 ? Math.ceil(need / blended - 1e-9) : 0
   const breakEven = blended > 0 && (c + bizYr) > 0 ? Math.ceil((c + bizYr + kw) / blended - 1e-9) : 0
-  const f = data.funnel, chain = { closed: tx }
-  // A conversion rate can't be above 100%; otherwise an earlier stage would
-  // need fewer people than a later one (fewer contracts than closings).
-  const r = key => capRate(f[key], key) / 100 || 1
-  chain.uc = tx / r('uc')
-  chain.clients = chain.uc / r('clients')
-  chain.met = chain.clients / r('met')
-  chain.set = chain.met / r('set')
-  chain.nurture = chain.set / r('nurture')
+  const chain = chainFor(tx, planFunnel(data))
   const rated = data.clarity.filter(x => x > 0).length
   const score = rated ? Math.round(data.clarity.reduce((s, x) => s + x, 0) / 35 * 100) : null
   const plan = { gci: tx * gci, zfee: tx * zp * gci * ZILLOW_FEE, take: tx * blended }
@@ -250,7 +300,7 @@ export function summarize(data) {
   return {
     name: data.profile.name || '', division: data.profile.division,
     income: k.income, tx: k.tx, gci: k.plan.gci, volume: k.volume, breakEven: k.breakEven, blended: k.blended,
-    plan: k.plan, funnel: Object.fromEntries(Object.entries(data.funnel).map(([key, v]) => [key, capRate(v, key)])), chain: k.chain, targets,
+    plan: k.plan, funnel: Object.fromEntries(Object.entries(planFunnel(data)).map(([key, v]) => [key, capRate(v, key)])), chain: k.chain, targets,
     nurtures: nurturesOf(data),
     acc: { self: data.acc.self || '', leader: data.acc.leader || '' },
   }
@@ -290,7 +340,7 @@ export function nextYearData(prev, prevYear, prevAct, fallbackName) {
   ;['personal', 'business'].forEach(g => ['assets', 'debts'].forEach(k => {
     nx.nw[g][k] = prev.nw[g][k].map(r => ({ l: r.l, v: { start: String(R(rowVal(r, 11))) } }))
   }))
-  const ar = actualRates(nurturesOf(prev), prevAct); let used = false
+  const ar = ratesLocked(prev) ? {} : actualRates(nurturesOf(prev), prevAct); let used = false
   Object.keys(nx.funnel).forEach(k => {
     if (ar[k] != null) { nx.funnel[k] = ar[k]; used = true } else nx.funnel[k] = prev.funnel[k] ?? STD_FUNNEL[k]
   })

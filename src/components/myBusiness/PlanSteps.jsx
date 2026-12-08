@@ -7,6 +7,8 @@ import {
 } from '../../lib/myBusiness/calc'
 import { Private, Shared, Money, Pct, Text, Freq, LockIcon, fmtDate } from './ui'
 import { PlanPLRows, PlanHistory } from './LeaderCard'
+import { RateSliders, TakesTable, Lever, Capacity, WhatIfCard } from './WhatIf'
+import { STD_FLOOR, ratesLocked, planFunnel } from '../../lib/myBusiness/calc'
 
 const K = i => <p className="kicker">Step {i + 1} of {STEPS.length}</p>
 
@@ -59,6 +61,8 @@ function LastYearGlance({ glance }) {
 
 export default function PlanSteps(props) {
   const { data, set, update, year, step, setStep, committedAt, readOnly, onCommit, onEditOpen, onEditCancel, onEditSave, onDownload, dlMsg, revisions, glance, goTab } = props
+  const std = props.std || STD_FLOOR       // the Agentship standard floors (standards table)
+  const myRates = props.myRates || null    // the agent's own rates, last 12 months
   const k = calc(data)
   const editing = !!data.editing
   const last = STEPS.length - 1
@@ -248,21 +252,34 @@ export default function PlanSteps(props) {
   }
 
   function Activity() {
+    const useMine = () => update(d => { Object.entries(myRates.rates).forEach(([key, v]) => { if (v != null) d.funnel[key] = v }) })
+    const missing = myRates ? FUNNEL.filter(([key]) => myRates.rates[key] == null).map(([, , desc]) => desc) : []
+    const lockedRates = ratesLocked(data)
     return (
       <>
         {K(7)}<h1>Your Activity</h1>
-        <p className="lede">Work backward from <b>{k.tx || 'your'}</b> closings. {data.funnelFrom ? `These are prefilled with your actual conversion rates from ${data.funnelFrom}. Adjust them if you're changing how you work.` : 'Use your own conversion rates from your WIG year-to-date totals if you have them. If not, start with the Agentship standards below.'}</p><Shared />
-        <div className="tbl-wrap"><table>
-          <thead><tr><th>Conversion rate</th><th></th></tr></thead>
-          <tbody>{FUNNEL.map(([key, , desc]) => (
-            <tr key={key}><td>{desc}</td><td><Pct style={{ display: 'inline-block' }} value={data.funnel[key]} onChange={v => { const max = MAX_RATE[key] ?? 100; set('funnel.' + key, num(v) > max ? String(max) : v) }} label={desc} /></td></tr>
-          ))}</tbody>
-        </table></div>
-        <p className="note">Under Contract to Closed can be up to 90%. Every other rate can be up to 100%.</p>
-        <button type="button" className="add" onClick={() => update(d => { d.funnel = { ...STD_FUNNEL } })}>Reset to Agentship standards</button>
+        {lockedRates ? (
+          <>
+            <p className="lede">Work backward from <b>{k.tx || 'your'}</b> closings. Agentship Program plans run on the Agentship standard rates, and your leader coaches to them. Want to see what better rates would do? Try them in <b>What if?</b> on Your Plan.</p><Shared />
+            <RateSliders rates={STD_FUNNEL} base={null} disabled onChange={() => {}} />
+          </>
+        ) : (
+          <>
+            <p className="lede">Work backward from <b>{k.tx || 'your'}</b> closings. {data.funnelFrom ? `These are prefilled with your actual conversion rates from ${data.funnelFrom}. Adjust them if you're changing how you work.` : 'Start with the Agentship standards, or use your own rates from the last 12 months if you have them. Slide any rate to see what it does to your week.'}</p><Shared />
+            <RateSliders rates={data.funnel} base={STD_FUNNEL} baseLabel="standard" disabled={readOnly || locked(st)}
+              onChange={(key, v) => set('funnel.' + key, String(Math.min(MAX_RATE[key] ?? 100, v)))} />
+            <p className="note">Under Contract to Closed can be up to 90%. Every other rate can be up to 100%.</p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button type="button" className="add" onClick={() => update(d => { d.funnel = { ...STD_FUNNEL } })}>Reset to Agentship standards</button>
+              {myRates && myRates.any && <button type="button" className="add" onClick={useMine}>Use my last 12 months</button>}
+            </div>
+            {myRates && myRates.any && missing.length > 0 && <p className="note">Not enough activity yet to figure your own rate for: {missing.join(', ')}. Those stay as they are.</p>}
+          </>
+        )}
+        <Capacity tx={k.tx} std={std} />
         <h2>What It Takes</h2>
-        <div className="tbl-wrap"><table><thead><tr><th></th><th>This year</th><th>Each month</th><th>Each week</th></tr></thead><tbody><FunnelRows k={k} /></tbody></table></div>
-        <p className="note">Monthly and weekly numbers round up. You can't go on half an appointment.</p>
+        <TakesTable chain={k.chain} std={std} />
+        {!lockedRates && <Lever tx={k.tx} rates={data.funnel} against={STD_FUNNEL} againstLabel="the Agentship standard" />}
       </>
     )
   }
@@ -300,7 +317,9 @@ export default function PlanSteps(props) {
           <div><span>Take-home per deal</span><b>{$f(k.blended)}</b></div>
         </div></div>
         <div className="sum-sec"><Shared /><h2>Your Activity</h2>
-          <div className="tbl-wrap"><table><thead><tr><th></th><th>This year</th><th>Each month</th><th>Each week</th></tr></thead><tbody><FunnelRows k={k} /></tbody></table></div></div>
+          <Capacity tx={k.tx} std={std} />
+          <TakesTable chain={k.chain} std={std} /></div>
+        {k.tx > 0 && <WhatIfCard key={`${year}-${k.tx}-${JSON.stringify(planFunnel(data))}`} tx={k.tx} funnel={planFunnel(data)} std={std} />}
         <div className="sum-sec"><Shared /><h2>Accountability</h2>
           <p className="note">How I'll hold myself accountable</p><p className="quote">{data.acc.self || 'Not answered yet.'}</p>
           <p className="note">How I want my leader to hold me accountable</p><p className="quote">{data.acc.leader || 'Not answered yet.'}</p></div>

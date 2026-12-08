@@ -99,6 +99,12 @@ export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
 
         {/* Leader side */}
         <div style={{ flex: '1 1 320px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {d.capacity && (
+            <div style={{ ...ui.banner, alignItems: 'flex-start', fontSize: 13 }}>
+              <i className="ti ti-alert-triangle" aria-hidden="true" style={{ color: GOLD, fontSize: 20 }} />
+              <div><b>Capacity check.</b> {first}’s plan is {d.capacity.tx} closings. At that level the question isn’t only more hours. It’s leverage: a showing specialist, TC support, or a buyer’s agent.</div>
+            </div>
+          )}
           <section style={{ ...ui.card, background: '#0A0A0A' }}>
             <div style={{ ...ui.label, color: GOLD }}>Run of show · 20 min</div>
             {ROS.map(([t, m], i) => (

@@ -5,9 +5,9 @@ import { createPortal } from 'react-dom'
 import { useAuth } from '../../lib/AuthContext'
 import {
   defaults, clone, pathSet, calc, fubActuals, plSum, nwTot, nextYearData, yearReadOnly,
-  goalsRow, headline, summarize, sharedData, PLAN_KEYS, FIRST_PLAN_YEAR,
+  goalsRow, headline, summarize, sharedData, PLAN_KEYS, FIRST_PLAN_YEAR, trailingRates, STD_FLOOR,
 } from '../../lib/myBusiness/calc'
-import { loadMyPlans, loadDeals, loadNurtures, fubIdMap, savePlan, addRevision } from '../../lib/myBusiness/data'
+import { loadMyPlans, loadDeals, loadNurtures, fubIdMap, savePlan, addRevision, loadStandard } from '../../lib/myBusiness/data'
 import { downloadPlan } from '../../lib/myBusiness/pdf'
 import PlanSteps from './PlanSteps'
 import { GoalTracker, PL, NetWorth } from './Tracking'
@@ -40,6 +40,7 @@ export default function MyBusiness({ initialTab }) {
   const [saveState, setSaveState] = useState('')
   const [editOpen, setEditOpen] = useState(false)
   const [dlMsg, setDlMsg] = useState('')
+  const [std, setStd] = useState(STD_FLOOR) // Agentship standard floors for the agent's lane
 
   const plansRef = useRef(plans); plansRef.current = plans
   const dirty = useRef(new Set())
@@ -108,6 +109,13 @@ export default function MyBusiness({ initialTab }) {
   const data = entry?.data
   const committedAt = entry?.committed_at || null
   const readOnly = entry ? yearReadOnly(year, now, entry.unlocked) : false
+  const lane = data?.profile?.division
+  useEffect(() => {
+    if (!lane) return
+    let alive = true
+    loadStandard(lane).then(r => { if (alive && r) setStd({ ...STD_FLOOR, ...r }) }).catch(() => {})
+    return () => { alive = false }
+  }, [lane])
 
   const mutate = useCallback((y, fn, { immediate } = {}) => {
     setPlans(p => {
@@ -173,6 +181,7 @@ export default function MyBusiness({ initialTab }) {
 
   /* ---------- derived ---------- */
   const act = useMemo(() => fubActuals(deals, year, nurt), [deals, year, nurt])
+  const myRates = useMemo(() => trailingRates(deals, nurt), [deals, nurt])
   const glance = useMemo(() => {
     if (!data) return null
     const py = data.prevYear, prev = py && plans[py]?.data
@@ -197,7 +206,7 @@ export default function MyBusiness({ initialTab }) {
     <PlanSteps data={data} set={set} update={update} year={year} step={data.step || 0} setStep={setStep}
       committedAt={committedAt} readOnly={readOnly} onCommit={commit} onEditOpen={() => setEditOpen(true)}
       onEditCancel={cancelEdit} onEditSave={saveEdit} onDownload={onDownload} dlMsg={dlMsg}
-      revisions={yearRevs} glance={glance} goTab={goTab} />
+      revisions={yearRevs} glance={glance} goTab={goTab} std={std} myRates={myRates} />
   )
   else if (tab === 'pace') view = <GoalTracker data={data} set={set} act={act} thru={mo('pace')} setThru={setMo('pace')} year={year} goTab={goTab} readOnly={readOnly} />
   else if (tab === 'pl') view = <PL data={data} set={set} update={update} act={act} month={mo('pl')} setMonth={setMo('pl')} year={year} goStep={goStep} readOnly={readOnly} />

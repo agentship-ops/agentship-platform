@@ -14,7 +14,7 @@
 
 import webpush from 'web-push'
 import { sb, addDays } from './core.js'
-import { standardFor } from './board.js'
+import { standardFor, planFor } from './board.js'
 import { cohortsFor, commitmentStates, statusOf, RISK_WEEKS } from './wig.js'
 import { easternNow, prepDue, stateOf, STATE_LABEL, oneOnOneItems, prepFacts, picksNow, diagnosis, winsFor } from './oneonone.js'
 
@@ -136,11 +136,15 @@ export async function handleOneOnOne(action, req, profile, today) {
     const sel = rows.find(o => o.id === q.id) || upcoming || rows[0] || null
     const prevHeld = sel ? rows.find(o => o.meeting_date < sel.meeting_date && o.status === 'held' && o.action) : rows.find(o => o.status === 'held' && o.action)
     const std = await standardFor(agent.division, today)
-    const [rec, diag, picks] = await Promise.all([
+    const [rec, diag, picks, plan] = await Promise.all([
       record(agent, today, now),
       diagnosis(agent, today, std.rates),
       sel ? picksNow(agent, sel.picks, sel.submitted_at || sel.meeting_date) : [],
+      planFor(agent.id, Number(today.slice(0, 4))),
     ])
+    // Capacity check: a plan at or above the standard's capacity number goes to the 1:1.
+    const capAt = Number(std.capacity_flag_closings) || 36
+    const capacity = plan && Number(plan.tx) >= capAt ? { tx: Number(plan.tx), at: capAt } : null
     return {
       agent: { id: agent.id, name: fullName(agent), first: agent.first_name || '' },
       today, now,
@@ -148,6 +152,7 @@ export async function handleOneOnOne(action, req, profile, today) {
       current: sel ? { ...view(sel, now), picks, leaderNotes: sel.leader_notes || '', notesShared: !!sel.notes_shared } : null,
       lastAction: prevHeld ? { id: prevHeld.id, date: prevHeld.meeting_date, text: prevHeld.action, result: prevHeld.action_result || null } : null,
       diagnosis: diag,
+      capacity,
       status: rec.status,
       history: rows.map(o => ({ id: o.id, date: o.meeting_date, state: stateOf(o, now), stateLabel: STATE_LABEL[stateOf(o, now)], actionResult: o.action_result || null, hasAction: !!o.action })),
     }
