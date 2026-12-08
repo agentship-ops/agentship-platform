@@ -68,15 +68,40 @@ export default function CommandCenter({ onNavigate }) {
 
         {/* 2. Chains */}
         <section style={ui.card}>
-          <div style={ui.label}>Don't break the chain · Focus: Nurtures</div>
-          <Chain title={`vs. Standard · ${data.chains.standard.perWeek} a week`} c={data.chains.standard} />
-          {data.chains.goal
+          <div style={ui.label}>Don't break the chain · Focus: {data.focus ? data.focus.label : 'Nurtures'}</div>
+          {data.focus && data.focus.unit !== 'day'
+            ? <>
+                <PeriodChain title={`vs. Standard · ${data.chains.standard.perWeek} a ${data.focus.unit}`} c={data.chains.standard} unit={data.focus.unit} />
+                {data.chains.goal && <PeriodChain title={`vs. My Goal · ${data.chains.goal.perWeek} a ${data.focus.unit}`} c={data.chains.goal} unit={data.focus.unit} />}
+                <div style={ui.hint}>{data.focus.unit === 'week' ? 'Weekly chain: hit the number by Friday or the link breaks.' : 'Monthly chain: hit the number by the end of the month or the link breaks.'} Your focus is set by your leader and changes on the 1st of a month.</div>
+              </>
+            : <Chain title={`vs. Standard · ${data.chains.standard.perWeek} a week`} c={data.chains.standard} />}
+          {data.focus && data.focus.pending && <div style={{ ...ui.hint, color: GOLD }}>Starting {new Date(data.focus.pending.from + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Focus: {data.focus.pending.label}.</div>}
+          {data.focus && data.focus.unit !== 'day' ? null : data.chains.goal
             ? <Chain title={`vs. My Goal · ${data.chains.goal.perWeek} a week`} c={data.chains.goal} />
-            : <div style={ui.hint}>vs. My Goal starts when your committed plan for this year begins.</div>}
+            : <div style={ui.hint}>{data.phase === 2 ? 'Your goal for this focus is the same as the standard.' : 'vs. My Goal starts when your committed plan for this year begins.'}</div>}
         </section>
 
-        {/* 3. Today's 3 */}
-        <section style={ui.card}>
+        {/* 3. Phase 2: this week's appointments (or this month's clients) from Follow Up Boss */}
+        {data.focusList && (
+          <section style={ui.card}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <div style={ui.label}>{data.focusList.title}</div>
+              <div style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>{data.focusList.items.length} of {data.focusList.target}</div>
+            </div>
+            {[...data.focusList.items, ...Array(Math.max(0, data.focusList.target - data.focusList.items.length)).fill(null)].map((it, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, borderBottom: '1px solid #2a2a2a', fontSize: 14 }}>
+                <span style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0, boxSizing: 'border-box', ...(it ? (it.done ? { background: GOLD } : { border: `2px solid ${GOLD}` }) : { border: '2px dashed #555' }) }} />
+                <span style={{ flex: 1, color: it ? '#FFFFFF' : '#8A8A8A' }}>{it ? `${it.name}${it.side ? ' · ' + it.side : ''}` : 'Open slot'}</span>
+                <span style={ui.hint}>{it ? it.status : ''}</span>
+              </div>
+            ))}
+            <div style={ui.hint}>Fills from Follow Up Boss. Nurtures still count on your Win the Day sheet: {total} this week.</div>
+          </section>
+        )}
+
+        {/* 3. Today's 3 (Phase 1) */}
+        {!data.focusList && <section style={ui.card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <div style={ui.label}>Today's 3</div>
             <div style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>{Math.min(total, 15)} of 15 this week</div>
@@ -100,10 +125,10 @@ export default function CommandCenter({ onNavigate }) {
             </>
           )}
           <WeekStrip total={total} />
-        </section>
+        </section>}
 
-        {/* 4. Friday banner */}
-        {total < 15 && (
+        {/* 4. Friday banner (Phase 1: it's a nurture reward) */}
+        {!data.focusList && total < 15 && (
           <section style={ui.banner}>
             <i className="ti ti-sun" aria-hidden="true" style={{ fontSize: 22, color: GOLD }} />
             <div><b>Only {15 - total} more this week.</b> <span style={ui.hint}>Hit 15 and Friday morning is yours. Extras carry forward.</span></div>
@@ -188,6 +213,26 @@ function Chain({ title, c }) {
         {c.links.map((st, i) => <span key={i} style={style(st)} aria-label={`${DAYS[i]} ${st}`}>{DAYS[i]}</span>)}
       </div>
       <div style={{ fontSize: 13, color: '#CFCFCF' }}>{c.left ? <>Only <b style={{ color: GOLD }}>{c.left} more</b> this week</> : <span style={{ color: GREEN }}>Week won.</span>}</div>
+    </div>
+  )
+}
+
+// Phase 2 chain: one link per week (or month), last 5 finished plus this one.
+function PeriodChain({ title, c, unit }) {
+  const style = st => ({
+    minWidth: 44, height: 34, borderRadius: 17, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, padding: '0 6px',
+    ...(st === 'held' ? { background: GOLD, color: '#0A0A0A' } : st === 'broke' ? { border: `1.5px solid ${RED}`, color: RED } : { border: '2px solid #FFFFFF', color: '#FFFFFF' }),
+  })
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+        <span style={{ fontWeight: 600 }}>{title}</span>
+        <span style={{ color: GOLD, fontWeight: 700 }}>{c.streak} {unit} chain</span>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {c.links.map((l, i) => <span key={i} style={style(l.state)} aria-label={`${l.label}: ${l.count}`} title={`${l.count}`}>{l.label}</span>)}
+      </div>
+      <div style={{ fontSize: 13, color: '#CFCFCF' }}>{c.left ? <>Only <b style={{ color: GOLD }}>{c.left} more</b> this {unit}</> : <span style={{ color: GREEN }}>{unit === 'week' ? 'Week' : 'Month'} won.</span>}</div>
     </div>
   )
 }

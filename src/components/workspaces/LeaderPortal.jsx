@@ -5,6 +5,7 @@ import ComingSoon from '../ComingSoon'
 import MyAgents from '../myBusiness/MyAgents'
 import ResourceLibrary from './ResourceLibrary'
 import WigMode from '../winTheDay/WigMode'
+import Alerts from '../winTheDay/Alerts'
 
 const PAGES = {
   'leader:home': { title: 'Leader Home', icon: 'ti-home', description: 'Everything for leading your agents and growing your group, in one place.' },
@@ -21,6 +22,10 @@ export default function LeaderPortal({ view, isLeader }) {
     // empty roster.
     if (isLeader) return <MyAgents />
     return <ComingSoon title="My Agents" icon="ti-users-group" description="Your agents' plans and pace. Opens once your account is set up to see agent plans." phase="Coming Soon" />
+  }
+  if (view === 'leader:alerts') {
+    if (isLeader) return <Alerts />
+    return <ComingSoon title="Alerts" icon="ti-bell" description="Everything about the agents you lead that needs you, worst first." phase="Coming Soon" />
   }
   if (view === 'leader:wig') {
     if (isLeader) return <WigMode />

@@ -51,12 +51,10 @@ export const FUNNEL = [
   ['uc', 'Under Contract', 'Under Contract to Closed', 90],
 ]
 export const STD_FUNNEL = { uc: 90, clients: 75, met: 50, set: 50, nurture: 25 }
-// Program plans run on the Agentship standard rates; only Collective agents set their own
-// (Kalie's My Plan mockup, confirmed by Melissa Dec 8, 2026). What if? is open to everyone.
-// Turned off Dec 8, 2026 (Melissa): rates will come from Follow Up Boss for everyone instead,
-// and Michelle's plan must not change. Until that ships, every plan uses its own saved rates.
-export const ratesLocked = () => false
-export const planFunnel = data => (ratesLocked(data) ? { ...STD_FUNNEL } : data.funnel)
+// A plan always uses its own saved rates. They come from Follow Up Boss (see liveRates):
+// new and unlocked plans follow the live rates; a locked plan keeps its rates until the agent
+// presses "Update my plan to these", which goes through Edit and plan history.
+export const planFunnel = data => data.funnel
 export const ACT = [['nurture', 'Nurtures'], ['set', 'Appointments Set'], ['met', 'Appointments Gone On'], ['clients', 'Clients Taken'], ['uc', 'Under Contract'], ['closed', 'Closings']]
 export const STEPS = ['Start', 'Financial Clarity', 'Net Worth', 'Life by Design', 'Cost of Living', 'Business Expenses', 'Your Business', 'Your Activity', 'Accountability', 'Your Plan']
 export const STAGES = [['nurture', 'set', 'Nurtures to Appointments Set'], ['set', 'met', 'Appointments Set to Gone On'], ['met', 'clients', 'Appointments Gone On to Clients'], ['clients', 'uc', 'Clients to Under Contract'], ['uc', 'closed', 'Under Contract to Closed']]
@@ -173,29 +171,49 @@ export function whatItTakes(chain, std = STD_FLOOR) {
   return ACT.map(([key, label]) => ({ key, label, year: R(chain[key] || 0), month: U((chain[key] || 0) / 12), week: U((chain[key] || 0) / 52), ...T[key] }))
 }
 
-// The agent's own conversion rates over the last 12 months, from Follow Up Boss deals
-// and MOTIF nurtures. A stage with fewer than MIN_RATE_BASE at its start is left out
-// (too little to trust), so the plan keeps its own rate there.
-export const MIN_RATE_BASE = 5
-export function trailingRates(deals, nurtures, today = new Date()) {
+// Conversion rates from Follow Up Boss (Melissa, Dec 8, 2026). Same rule for Program and Collective:
+// no typing. Each step blends the agent's real rate (last 12 months: FUB deals, MOTIF nurtures) with
+// the Agentship standard. With few deals it leans on the standard; every deal moves it toward the
+// agent's own number; by about 30 deals at a step it is basically theirs. BLEND_WEIGHT is how many
+// "standard" deals the blend starts with.
+export const BLEND_WEIGHT = 10
+
+export function rateCounts(deals, nurtures, today = new Date()) {
   const to = today.toISOString().slice(0, 10)
   const from = new Date(today.getTime() - 365 * 86400000).toISOString().slice(0, 10)
   const inWin = d => d && d >= from && d <= to
-  const n = {
-    nurture: (nurtures || []).filter(x => inWin(x.nurture_date)).length,
+  const n = (nurtures || []).filter(x => inWin(x.nurture_date))
+  return {
+    nurture: n.length,
+    // Appointments that came from a nurture (MOTIF outcome "appointment set"). Counting every
+    // appointment set would mix in Zillow and other leads and push this rate past 100%.
+    nurtureAppt: n.filter(x => x.outcome === 'appointment_set').length,
     set: (deals || []).filter(d => inWin(d.appt_set_date)).length,
     met: (deals || []).filter(d => inWin(d.appt_met_date)).length,
     clients: (deals || []).filter(d => inWin(d.signed_date)).length,
     uc: (deals || []).filter(d => inWin(d.under_contract_date)).length,
     closed: (deals || []).filter(d => inWin(d.closed_date)).length,
   }
-  const rates = {}
-  STAGES.forEach(([fromKey, toKey]) => {
-    const r = n[fromKey] >= MIN_RATE_BASE ? Math.round((n[toKey] / n[fromKey]) * 100) : null
-    rates[fromKey] = r == null || r <= 0 ? null : Math.min(MAX_RATE[fromKey] ?? 100, r)
-  })
-  return { rates, counts: n, any: Object.values(rates).some(v => v != null) }
 }
+
+// For each step: the standard, the agent's real rate (with the counts behind it), and the blended
+// rate the plan uses. stdRates come from the standards table (falls back to STD_FUNNEL).
+export function liveRates(counts, stdRates) {
+  const out = {}
+  STAGES.forEach(([fromKey, toKey]) => {
+    const std = Number((stdRates || {})[fromKey]) || STD_FUNNEL[fromKey]
+    const of = counts[fromKey] || 0
+    const made = Math.min((fromKey === 'nurture' ? counts.nurtureAppt : counts[toKey]) || 0, of)
+    const cap = MAX_RATE[fromKey] ?? 100
+    const yours = of > 0 ? Math.min(cap, Math.round((made / of) * 100)) : null
+    const uses = Math.max(1, Math.min(cap, Math.round(((made + BLEND_WEIGHT * std / 100) / (of + BLEND_WEIGHT)) * 100)))
+    out[fromKey] = { std, yours, made, of, uses }
+  })
+  return out
+}
+export const usesOf = live => Object.fromEntries(Object.entries(live).map(([k, v]) => [k, v.uses]))
+// True when the saved plan's rates differ from the live ones by at least 1 point anywhere.
+export const ratesDiffer = (funnel, live) => Object.keys(live).some(k => Math.abs((Number(funnel[k]) || 0) - live[k].uses) >= 1)
 
 export function calc(data) {
   const a = LBD.reduce((s, [k]) => s + (data.lbd[k] || []).reduce((t, r) => t + num(r.c), 0), 0)
@@ -342,7 +360,7 @@ export function nextYearData(prev, prevYear, prevAct, fallbackName) {
   ;['personal', 'business'].forEach(g => ['assets', 'debts'].forEach(k => {
     nx.nw[g][k] = prev.nw[g][k].map(r => ({ l: r.l, v: { start: String(R(rowVal(r, 11))) } }))
   }))
-  const ar = ratesLocked(prev) ? {} : actualRates(nurturesOf(prev), prevAct); let used = false
+  const ar = actualRates(nurturesOf(prev), prevAct); let used = false
   Object.keys(nx.funnel).forEach(k => {
     if (ar[k] != null) { nx.funnel[k] = ar[k]; used = true } else nx.funnel[k] = prev.funnel[k] ?? STD_FUNNEL[k]
   })

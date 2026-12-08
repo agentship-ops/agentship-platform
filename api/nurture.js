@@ -132,7 +132,9 @@ async function save(b, profile, settings, today, teamKey) {
   const mine = await agentKey(profile)
   const key = mine.key || teamKey
   const agentName = `${profile.first_name || ''} ${profile.last_name || ''}`.trim()
-  const person = await fub(key, 'GET', `people/${personId}?fields=id,name,stage,timeframeId,assignedUserId`)
+  const person = await fub(key, 'GET', `people/${personId}?fields=id,name,stage,timeframeId,assignedUserId,tags`)
+  // Read only: is this person on the agent's initial list (tag "[Agent Name] Initial List")? Used for the Phase 2 prompt.
+  const onInitialList = (person.tags || []).some(t => String(t).trim().toLowerCase() === `${agentName} initial list`.toLowerCase())
   if (!mine.key && String(person.assignedUserId) !== String(profile.fub_user_id) && profile.account_type !== 'admin') throw fail(403, 'That contact isn’t assigned to you in Follow Up Boss.')
 
   const tf = ((await fub(teamKey, 'GET', 'timeframes?limit=100')).timeframes || []).find(t => t.id === timeframeId)
@@ -171,6 +173,7 @@ async function save(b, profile, settings, today, teamKey) {
       fub_stage_before: stageBefore, fub_stage_after: stageAfter,
       fub_note_id: note && note.id ? note.id : null,
       written_as: mine.key ? 'agent' : 'fallback:' + mine.reason,
+      on_initial_list: onInitialList,
     }),
   })
   // Any open "Was this a nurture?" cards for this person are now answered.

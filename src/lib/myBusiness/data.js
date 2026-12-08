@@ -28,7 +28,7 @@ export async function loadDeals(fubIds) {
 
 // MOTIF nurtures (the only nurtures that count). RLS returns your own, or everyone's for leaders.
 export async function loadNurtures(agentId) {
-  let q = supabase.from('nurtures').select('agent_id,nurture_date')
+  let q = supabase.from('nurtures').select('agent_id,nurture_date,outcome')
   if (agentId) q = q.eq('agent_id', agentId)
   const { data, error } = await q
   if (error) throw error
@@ -66,7 +66,7 @@ export async function addRevision(userId, year, reason, before, after) {
 export async function loadStandard(division) {
   const today = new Date().toISOString().slice(0, 10)
   const { data, error } = await supabase.from('standards')
-    .select('nurtures_per_week,appts_set_per_week,appts_held_per_week,taken_per_month_phase1,capacity_flag_closings,effective_date')
+    .select('nurtures_per_week,appts_set_per_week,appts_held_per_week,taken_per_month_phase1,capacity_flag_closings,rates,effective_date')
     .eq('scope', 'division').eq('division', division || 'collective').lte('effective_date', today)
     .order('effective_date', { ascending: false }).limit(1)
   if (error || !data || !data.length) return null

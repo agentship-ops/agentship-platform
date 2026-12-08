@@ -9,6 +9,7 @@ import { fubIdMap, DEAL_FIELDS } from '../../lib/myBusiness/data'
 import LeaderCard from './LeaderCard'
 import { MonthSelect, PaceTag, notStarted } from './ui'
 import OneOnOnePanel from '../winTheDay/OneOnOnePanel'
+import AgentYear from '../winTheDay/AgentYear'
 import { ooGet, fmtDate, pill, STATE_COLOR } from '../winTheDay/ooUi'
 import './mb.css'
 
@@ -38,6 +39,9 @@ export default function MyAgents() {
   const [sort, setSort] = useState({ key: 'lane', dir: 1 })
   const [ooNext, setOoNext] = useState({})   // agent id -> { date, state } for the Next 1:1 column
   const [ooOpen, setOoOpen] = useState(null) // agent whose 1:1 panel is open
+  const [yearOpen, setYearOpen] = useState(null) // agent whose Agent Year is open (one panel at a time)
+  const openOo = id => { setYearOpen(null); setOoOpen(o => (o === id ? null : id)) }
+  const openYear = id => { setOoOpen(null); setYearOpen(o => (o === id ? null : id)) }
   const loadOo = () => ooGet({ action: 'oo_roster' }).then(j => setOoNext(j.next || {})).catch(() => {})
   useEffect(() => { loadOo() }, [])
 
@@ -177,7 +181,7 @@ export default function MyAgents() {
       <p className="lede">Everyone's business at a glance. Click a column heading to sort by it, a name to open their business plan, or Next 1:1 to open their 1:1.</p>
       {header}
       <div className="tbl-wrap"><table>
-        <thead><tr>{sortTh('name', 'Agent')}{sortTh('lane', 'Lane')}{sortTh('closings', 'Closings YTD / plan')}{sortTh('gci', 'GCI YTD / plan')}{sortTh('appts', 'Appts set this month / goal')}{sortTh('pace', 'Pace')}<th>Next 1:1</th></tr></thead>
+        <thead><tr>{sortTh('name', 'Agent')}{sortTh('lane', 'Lane')}{sortTh('closings', 'Closings YTD / plan')}{sortTh('gci', 'GCI YTD / plan')}{sortTh('appts', 'Appts set this month / goal')}{sortTh('pace', 'Pace')}<th>Next 1:1</th><th>Year</th></tr></thead>
         <tbody>{sorted.map(r => pending ? (
           // Before the plan year begins there is nothing to compare yet, so the
           // numbers stay blank; the agent's card still shows their full plan.
@@ -185,7 +189,8 @@ export default function MyAgents() {
             <td><button type="button" className="linkbtn" onClick={() => setSel(r.p.id)}>{fullName(r.p)}</button></td>
             <td>{laneLabel(r.p.division || r.s?.division || r.g?.lane)}</td><td>—</td><td>—</td><td>—</td>
             <td>{r.noPlan ? <span className="tag">No plan yet</span> : <PaceTag year={year} />}</td>
-            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => setOoOpen(o => (o === r.p.id ? null : r.p.id))} /></td>
+            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => openOo(r.p.id)} /></td>
+            <td><button type="button" onClick={() => openYear(r.p.id)} aria-expanded={yearOpen === r.p.id} style={{ ...pill(yearOpen === r.p.id ? '#C9A84C' : '#A8A8A8'), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif' }}><i className="ti ti-calendar-stats" aria-hidden="true" /> Agent Year</button></td>
           </tr>
         ) : (
           <tr key={r.p.id}>
@@ -197,11 +202,13 @@ export default function MyAgents() {
                 <td>{R(r.ytd.closed)} / {U(r.cT)}</td><td>{$f(r.inc.gci)} / {$f(r.gT)}</td><td>{r.setAct} / {r.setGoal}</td>
                 <td><PaceTag on={r.onAll} year={year} /></td></>
             )}
-            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => setOoOpen(o => (o === r.p.id ? null : r.p.id))} /></td>
+            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => openOo(r.p.id)} /></td>
+            <td><button type="button" onClick={() => openYear(r.p.id)} aria-expanded={yearOpen === r.p.id} style={{ ...pill(yearOpen === r.p.id ? '#C9A84C' : '#A8A8A8'), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif' }}><i className="ti ti-calendar-stats" aria-hidden="true" /> Agent Year</button></td>
           </tr>
         ))}</tbody>
       </table></div>
       {ooOpen && <OneOnOnePanel agentId={ooOpen} onClose={() => setOoOpen(null)} onChanged={loadOo} />}
+      {yearOpen && <AgentYear agentId={yearOpen} onClose={() => setYearOpen(null)} onOpenOneOnOne={() => openOo(yearOpen)} />}
     </div></div></div>
   )
 }

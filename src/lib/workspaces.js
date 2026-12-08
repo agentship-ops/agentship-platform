@@ -55,6 +55,7 @@ export function workspacesFor(profile) {
 export const LEADER_NAV = [
   { id: 'leader:home', label: 'Leader Home', icon: 'ti-home' },
   { id: 'leader:ask', label: 'Ask Agentship', icon: 'ti-sparkles' },
+  { id: 'leader:alerts', label: 'Alerts', icon: 'ti-bell' },
   { id: 'leader:myagents', label: 'My Agents', icon: 'ti-users-group' },
   { id: 'leader:wig', label: 'WIG', icon: 'ti-target-arrow' },
   { id: 'leader:recruits', label: 'My Recruits', icon: 'ti-user-plus' },
@@ -73,6 +74,7 @@ export const HQ_NAV = [
   { id: 'hq:agents', label: 'Agent Performance', icon: 'ti-chart-line' },
   { id: 'hq:cap', label: 'Cap Tracker', icon: 'ti-receipt' },
   { id: 'hq:vendors', label: 'Vendor Tracker', icon: 'ti-address-book' },
+  { id: 'hq:standards', label: 'Standards & Groups', icon: 'ti-adjustments', section: 'Coaching' },
   { id: 'hq:inbox', label: 'DA Inbox', icon: 'ti-inbox', section: 'Needs Attention' },
   { id: 'hq:missing', label: 'Missing Info', icon: 'ti-alert-triangle' },
 ]

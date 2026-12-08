@@ -1,6 +1,7 @@
 // api/_wtd/board.js
 // Everything the Command Center shows: scoreboard, chains, this week, prompt cards.
 import { sb, fub, addDays, weekStart, dow } from './core.js'
+import { phaseOf, focusBoard, FOCUS } from './phase.js'
 
 const WEEKS_BACK = 10
 
@@ -66,13 +67,15 @@ export function chain(book, start, today, perWeek) {
   return { perWeek, links, streak, left: Math.max(0, perWeek - thisWeek.total) }
 }
 
-export async function scoreboard(fubUserId, today, std, plan) {
+export async function scoreboard(fubUserId, today, std, plan, phase = 1) {
   const m0 = today.slice(0, 7) + '-01'
   const deals = await sb(`leaderboard_deals?owner_fub_user_id=eq.${fubUserId}&or=(signed_date.gte.${m0},under_contract_date.gte.${m0})&select=signed_date,under_contract_date`) || []
   const taken = deals.filter(d => d.signed_date && d.signed_date >= m0 && d.signed_date <= today).length
   const uc = deals.filter(d => d.under_contract_date && d.under_contract_date >= m0 && d.under_contract_date <= today).length
   const t = (plan && plan.targets) || {}
-  const takenTarget = Math.max(std.taken_per_month_phase1 || 1, Math.ceil(Number(t.clients && t.clients.monthly) || 0))
+  // Phase 2 raises the clients-taken floor (standards.taken_floor_phase2).
+  const floor = phase === 2 ? (std.taken_floor_phase2 || 3) : (std.taken_per_month_phase1 || 1)
+  const takenTarget = Math.max(floor, Math.ceil(Number(t.clients && t.clients.monthly) || 0))
   const ucTarget = Math.max(1, Math.ceil(Number(t.uc && t.uc.monthly) || 0))
   return { taken, takenTarget, uc, ucTarget }
 }
@@ -95,16 +98,23 @@ export async function promptCards(agentId, teamKey) {
 export async function board(profile, today, teamKey) {
   const start = weekStart(today)
   const year = Number(today.slice(0, 4))
-  const [std, plan, rows] = await Promise.all([standardFor(profile.division, today), planFor(profile.id, year), nurtureRows(profile.id, start)])
+  const [std, plan, rows, ph] = await Promise.all([standardFor(profile.division, today), planFor(profile.id, year), nurtureRows(profile.id, start), phaseOf(profile.id, today)])
   const stdWeek = std.nurtures_per_week || 15
   const book = weekBook(rows, stdWeek, addDays(start, -7 * WEEKS_BACK), start)
   const planWeek = plan && plan.targets && plan.targets.nurture ? Math.ceil(Number(plan.targets.nurture.weekly) || 0) : 0
   const goalBook = planWeek ? weekBook(rows, planWeek, addDays(start, -7 * WEEKS_BACK), start) : null
-  const [score, prompts] = await Promise.all([scoreboard(profile.fub_user_id, today, std, plan), promptCards(profile.id, teamKey)])
+  const [score, prompts, focusC] = await Promise.all([
+    scoreboard(profile.fub_user_id, today, std, plan, ph.phase), promptCards(profile.id, teamKey),
+    ph.focus !== 'nurture' ? focusBoard(profile, ph.focus, std, plan, today) : null,
+  ])
   return {
     weekday: dow(today),
     week: { start, total: book[start].total, carriedIn: book[start].carriedIn, logged: book[start].logged },
-    chains: {
+    // Both chains follow the agent's focus: nurtures in Phase 1, the leader's pick in Phase 2.
+    phase: ph.phase,
+    focus: { key: ph.focus, label: FOCUS[ph.focus].label, unit: focusC ? focusC.unit : 'day', pending: ph.pending ? { label: FOCUS[ph.pending.focus].label, from: ph.pending.from } : null },
+    focusList: focusC ? focusC.list : null,
+    chains: focusC ? focusC.chains : {
       standard: chain(book, start, today, stdWeek),
       goal: goalBook ? chain(goalBook, start, today, planWeek) : null,
     },

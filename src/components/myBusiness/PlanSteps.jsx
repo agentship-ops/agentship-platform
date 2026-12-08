@@ -7,8 +7,8 @@ import {
 } from '../../lib/myBusiness/calc'
 import { Private, Shared, Money, Pct, Text, Freq, LockIcon, fmtDate } from './ui'
 import { PlanPLRows, PlanHistory } from './LeaderCard'
-import { RateSliders, TakesTable, Lever, Capacity, WhatIfCard } from './WhatIf'
-import { STD_FLOOR, ratesLocked, planFunnel } from '../../lib/myBusiness/calc'
+import { TakesTable, Lever, Capacity, WhatIfCard, RatesTable } from './WhatIf'
+import { STD_FLOOR, planFunnel, ratesDiffer } from '../../lib/myBusiness/calc'
 
 const K = i => <p className="kicker">Step {i + 1} of {STEPS.length}</p>
 
@@ -62,7 +62,8 @@ function LastYearGlance({ glance }) {
 export default function PlanSteps(props) {
   const { data, set, update, year, step, setStep, committedAt, readOnly, onCommit, onEditOpen, onEditCancel, onEditSave, onDownload, dlMsg, revisions, glance, goTab } = props
   const std = props.std || STD_FLOOR       // the Agentship standard floors (standards table)
-  const myRates = props.myRates || null    // the agent's own rates, last 12 months
+  const live = props.live || null          // rates from Follow Up Boss: standard, yours, plan uses
+  const onUpdateRates = props.onUpdateRates // locked plan: start an Edit with the live rates
   const k = calc(data)
   const editing = !!data.editing
   const last = STEPS.length - 1
@@ -252,34 +253,25 @@ export default function PlanSteps(props) {
   }
 
   function Activity() {
-    const useMine = () => update(d => { Object.entries(myRates.rates).forEach(([key, v]) => { if (v != null) d.funnel[key] = v }) })
-    const missing = myRates ? FUNNEL.filter(([key]) => myRates.rates[key] == null).map(([, , desc]) => desc) : []
-    const lockedRates = ratesLocked(data)
+    const differs = live && ratesDiffer(data.funnel, live)
     return (
       <>
         {K(7)}<h1>Your Activity</h1>
-        {lockedRates ? (
-          <>
-            <p className="lede">Work backward from <b>{k.tx || 'your'}</b> closings. Agentship Program plans run on the Agentship standard rates, and your leader coaches to them. Want to see what better rates would do? Try them in <b>What if?</b> on Your Plan.</p><Shared />
-            <RateSliders rates={STD_FUNNEL} base={null} disabled onChange={() => {}} />
-          </>
-        ) : (
-          <>
-            <p className="lede">Work backward from <b>{k.tx || 'your'}</b> closings. {data.funnelFrom ? `These are prefilled with your actual conversion rates from ${data.funnelFrom}. Adjust them if you're changing how you work.` : 'Start with the Agentship standards, or use your own rates from the last 12 months if you have them. Slide any rate to see what it does to your week.'}</p><Shared />
-            <RateSliders rates={data.funnel} base={STD_FUNNEL} baseLabel="standard" disabled={readOnly || locked(st)}
-              onChange={(key, v) => set('funnel.' + key, String(Math.min(MAX_RATE[key] ?? 100, v)))} />
-            <p className="note">Under Contract to Closed can be up to 90%. Every other rate can be up to 100%.</p>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button type="button" className="add" onClick={() => update(d => { d.funnel = { ...STD_FUNNEL } })}>Reset to Agentship standards</button>
-              {myRates && myRates.any && <button type="button" className="add" onClick={useMine}>Use my last 12 months</button>}
-            </div>
-            {myRates && myRates.any && missing.length > 0 && <p className="note">Not enough activity yet to figure your own rate for: {missing.join(', ')}. Those stay as they are.</p>}
-          </>
+        <p className="lede">Work backward from <b>{k.tx || 'your'}</b> closings. Your conversion rates come from your own deals in Follow Up Boss and update as deals come in. Until you have enough deals at a step, the plan leans on the Agentship standard. Want to see what different rates would do? Try them in <b>What if?</b> on Your Plan.</p><Shared />
+        {live && <RatesTable live={live} planRates={data.funnel} locked={!!committedAt && !editing} />}
+        {live && differs && committedAt && !editing && !readOnly && (
+          <div className="banner flex">
+            <span><b>Your real rates have changed since you locked your plan.</b> Your plan keeps the rates it was locked with until you update it.</span>
+            <button type="button" className="btn gold" onClick={onUpdateRates}>Update my plan to these</button>
+          </div>
+        )}
+        {live && differs && editing && !readOnly && (
+          <button type="button" className="add" onClick={() => update(d => { Object.entries(live).forEach(([key, v]) => { d.funnel[key] = v.uses }) })}>Use my current rates</button>
         )}
         <Capacity tx={k.tx} std={std} />
         <h2>What It Takes</h2>
         <TakesTable chain={k.chain} std={std} />
-        {!lockedRates && <Lever tx={k.tx} rates={data.funnel} against={STD_FUNNEL} againstLabel="the Agentship standard" />}
+        <Lever tx={k.tx} rates={data.funnel} against={STD_FUNNEL} againstLabel="the Agentship standard" />
       </>
     )
   }

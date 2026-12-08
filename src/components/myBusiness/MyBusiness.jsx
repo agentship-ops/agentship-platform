@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { useAuth } from '../../lib/AuthContext'
 import {
   defaults, clone, pathSet, calc, fubActuals, plSum, nwTot, nextYearData, yearReadOnly,
-  goalsRow, headline, summarize, sharedData, PLAN_KEYS, FIRST_PLAN_YEAR, trailingRates, STD_FLOOR,
+  goalsRow, headline, summarize, sharedData, PLAN_KEYS, FIRST_PLAN_YEAR, rateCounts, liveRates, usesOf, ratesDiffer, STD_FLOOR,
 } from '../../lib/myBusiness/calc'
 import { loadMyPlans, loadDeals, loadNurtures, fubIdMap, savePlan, addRevision, loadStandard } from '../../lib/myBusiness/data'
 import { downloadPlan } from '../../lib/myBusiness/pdf'
@@ -152,6 +152,15 @@ export default function MyBusiness({ initialTab }) {
 
   /* ---------- plan locking ---------- */
   const commit = () => mutate(year, d => { d.step = 9; return { committed_at: new Date().toISOString() } }, { immediate: true })
+  // Locked plan: "Update my plan to these" opens an edit with the live rates already in.
+  // The agent still presses Save changes, so it goes into plan history like any edit.
+  function updateRates() {
+    mutate(year, d => {
+      const snap = {}; PLAN_KEYS.forEach(k => { snap[k] = clone(d[k]) })
+      d.editing = { snapshot: snap, reason: 'Updated my conversion rates from Follow Up Boss', before: headline(d) }
+      d.funnel = usesOf(live)
+    }, { immediate: true })
+  }
   function confirmEdit(reason) {
     setEditOpen(false)
     mutate(year, d => {
@@ -181,7 +190,12 @@ export default function MyBusiness({ initialTab }) {
 
   /* ---------- derived ---------- */
   const act = useMemo(() => fubActuals(deals, year, nurt), [deals, year, nurt])
-  const myRates = useMemo(() => trailingRates(deals, nurt), [deals, nurt])
+  const live = useMemo(() => liveRates(rateCounts(deals, nurt), std.rates), [deals, nurt, std])
+  // New and unlocked plans follow the live rates. Locked plans never change on their own.
+  useEffect(() => {
+    if (loading || !data || committedAt || readOnly || data.editing) return
+    if (ratesDiffer(data.funnel, live)) mutate(year, d => { d.funnel = usesOf(live) })
+  }, [loading, live, year, committedAt, readOnly, data?.editing]) // eslint-disable-line react-hooks/exhaustive-deps
   const glance = useMemo(() => {
     if (!data) return null
     const py = data.prevYear, prev = py && plans[py]?.data
@@ -206,7 +220,7 @@ export default function MyBusiness({ initialTab }) {
     <PlanSteps data={data} set={set} update={update} year={year} step={data.step || 0} setStep={setStep}
       committedAt={committedAt} readOnly={readOnly} onCommit={commit} onEditOpen={() => setEditOpen(true)}
       onEditCancel={cancelEdit} onEditSave={saveEdit} onDownload={onDownload} dlMsg={dlMsg}
-      revisions={yearRevs} glance={glance} goTab={goTab} std={std} myRates={myRates} />
+      revisions={yearRevs} glance={glance} goTab={goTab} std={std} live={live} onUpdateRates={updateRates} />
   )
   else if (tab === 'pace') view = <GoalTracker data={data} set={set} act={act} thru={mo('pace')} setThru={setMo('pace')} year={year} goTab={goTab} readOnly={readOnly} />
   else if (tab === 'pl') view = <PL data={data} set={set} update={update} act={act} month={mo('pl')} setMonth={setMo('pl')} year={year} goStep={goStep} readOnly={readOnly} />

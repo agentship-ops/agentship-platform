@@ -33,6 +33,37 @@ export function RateSliders({ rates, base, onChange, disabled, baseLabel = 'plan
   )
 }
 
+// Step 8: each rate with the standard, the agent's real rate from Follow Up Boss, and what the plan uses.
+export function RatesTable({ live, planRates, locked }) {
+  return (
+    <>
+      <div className="tbl-wrap"><table>
+        <thead><tr><th>Conversion rate</th><th>Standard</th><th>Yours</th><th>{locked ? 'Your plan' : 'Plan uses'}</th></tr></thead>
+        <tbody>{FUNNEL.map(([key, , desc]) => {
+          const r = live[key]
+          const color = r.yours == null ? undefined : r.yours > r.std ? UP : r.yours < r.std ? DOWN : GOLD
+          const plan = locked ? Number(planRates[key]) : r.uses
+          return (
+            <tr key={key}>
+              <td>{desc}</td>
+              <td>{r.std}%</td>
+              <td>{r.yours == null ? <span className="note">No deals yet</span>
+                : <><b style={{ color }}>{r.yours}%</b><span className="note"> · {r.made} of {r.of}</span></>}</td>
+              <td><b>{plan}%</b></td>
+            </tr>
+          )
+        })}</tbody>
+      </table></div>
+      <p className="note">
+        <b>Yours</b> is the last 12 months in Follow Up Boss (nurtures come from MOTIF). Green is above the standard, red is below.
+        {locked
+          ? ' Your plan keeps the rates it was locked with.'
+          : ' Plan uses blends yours with the standard: with only a few deals it leans on the standard, and every deal moves it closer to your real number.'}
+      </p>
+    </>
+  )
+}
+
 // What it takes, with the agent's target (plan or standard, whichever is higher).
 export function TakesTable({ chain, std }) {
   const rows = whatItTakes(chain, std)

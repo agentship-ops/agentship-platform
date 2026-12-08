@@ -35,13 +35,14 @@ export function oneOnOneItems(rows, now) {
   list.forEach((o, i) => {
     const st = stateOf(o, now)
     if (now >= prepDue(o.meeting_date) && st !== 'cancelled') {
-      out.push({ kind: '1:1 prep', meeting_date: o.meeting_date, due: o.meeting_date, state: st === 'not_prepared' ? 'missed' : 'done', text: 'Prep for ' + o.meeting_date })
+      // A missed prep the leader marked "for cause" stays on the record but doesn't count.
+      out.push({ kind: '1:1 prep', id: o.id, meeting_date: o.meeting_date, due: o.meeting_date, state: st === 'not_prepared' ? (o.prep_cause ? 'cause' : 'missed') : 'done', text: 'Prep submitted by 8 PM the night before', reason: o.prep_cause_reason || '' })
     }
     if (o.status === 'held' && o.action) {
       const next = list.slice(i + 1).find(x => stateOf(x, now) !== 'cancelled')
       const due = next ? next.meeting_date : null
       const state = o.action_result || (due && today > due ? 'unmarked' : 'open')
-      out.push({ kind: '1:1 action', meeting_date: o.meeting_date, due: due || '9999-12-31', state, text: o.action, oneOnOneId: o.id })
+      out.push({ kind: '1:1 action', id: o.id, meeting_date: o.meeting_date, due: due || '9999-12-31', state, text: o.action, oneOnOneId: o.id, reason: o.action_cause_reason || '' })
     }
   })
   return out

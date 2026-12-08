@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { GOLD, s as ui } from './wtdUi'
 import { Financial, PickList } from './OneOnOneAgent'
+import PhaseBox from './PhaseBox'
 import {
   fmtDate, dueLabel, submittedLabel, QUESTIONS, WINS, STATE_COLOR, RESULT_COLOR, RESULT_LABEL, LEVEL_COLOR,
   ooGet, ooPost, pill, field, histRow,
@@ -99,6 +100,7 @@ export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
 
         {/* Leader side */}
         <div style={{ flex: '1 1 320px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {d.phase && <PhaseBox key={`${d.phase.phase}-${d.phase.focus}`} agentId={agentId} first={first} phase={d.phase} canEdit={edit} onChanged={() => load()} />}
           {d.capacity && (
             <div style={{ ...ui.banner, alignItems: 'flex-start', fontSize: 13 }}>
               <i className="ti ti-alert-triangle" aria-hidden="true" style={{ color: GOLD, fontSize: 20 }} />

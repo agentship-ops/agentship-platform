@@ -55,11 +55,12 @@ export async function sixNumbers(members, through) {
   const year = Number(through.slice(0, 4))
   const ids = members.map(m => m.id)
   const fubIds = members.filter(m => m.fub_user_id).map(m => m.fub_user_id)
-  const [nurtures, deals, plans, stds] = await Promise.all([
+  const [nurtures, deals, plans, stds, phases] = await Promise.all([
     ids.length ? sb(`nurtures?agent_id=in.(${ids.join(',')})&nurture_date=gte.${m0}&nurture_date=lte.${through}&select=agent_id`) : [],
     fubIds.length ? sb(`leaderboard_deals?owner_fub_user_id=in.(${fubIds.join(',')})&or=(appt_set_date.gte.${m0},appt_met_date.gte.${m0},signed_date.gte.${m0},under_contract_date.gte.${m0},closed_date.gte.${m0})&select=owner_fub_user_id,appt_set_date,appt_met_date,signed_date,under_contract_date,closed_date`) : [],
     Promise.all(members.map(m => planFor(m.id, year))),
     Promise.all([...new Set(members.map(m => m.division || 'collective'))].map(async d => [d, await standardFor(d, through)])),
+    ids.length ? sb(`agent_phases?agent_id=in.(${ids.join(',')})&select=agent_id,phase,pending_phase,pending_from`) : [],
   ])
   const stdBy = Object.fromEntries(stds)
   const days = weekdays(m0, through)
@@ -77,7 +78,8 @@ export async function sixNumbers(members, through) {
       n: { v: (nurtures || []).filter(r => r.agent_id === m.id).length, t: weekly(std.nurtures_per_week || 15, 'nurture') },
       set: { v: mine.filter(d => inRange(d, 'appt_set_date')).length, t: weekly(std.appts_set_per_week || 4, 'set') },
       met: { v: mine.filter(d => inRange(d, 'appt_met_date')).length, t: weekly(std.appts_held_per_week || 2, 'met') },
-      taken: { v: mine.filter(d => inRange(d, 'signed_date')).length, t: monthly(std.taken_per_month_phase1 || 1, 'clients') },
+      // Phase 2 agents carry the higher clients-taken floor.
+      taken: { v: mine.filter(d => inRange(d, 'signed_date')).length, t: monthly((phases || []).some(p => p.agent_id === m.id && (p.pending_from && p.pending_from <= through ? p.pending_phase : p.phase) === 2) ? (std.taken_floor_phase2 || 3) : (std.taken_per_month_phase1 || 1), 'clients') },
       uc: { v: mine.filter(d => inRange(d, 'under_contract_date')).length, t: monthly(1, 'uc') },
       closed: { v: mine.filter(d => inRange(d, 'closed_date')).length, t: monthly(1, 'closed') },
     }
