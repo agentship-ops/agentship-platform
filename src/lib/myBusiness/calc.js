@@ -53,7 +53,9 @@ export const FUNNEL = [
 export const STD_FUNNEL = { uc: 90, clients: 75, met: 50, set: 50, nurture: 25 }
 // Program plans run on the Agentship standard rates; only Collective agents set their own
 // (Kalie's My Plan mockup, confirmed by Melissa Dec 8, 2026). What if? is open to everyone.
-export const ratesLocked = data => (data && data.profile && data.profile.division) === 'program'
+// Turned off Dec 8, 2026 (Melissa): rates will come from Follow Up Boss for everyone instead,
+// and Michelle's plan must not change. Until that ships, every plan uses its own saved rates.
+export const ratesLocked = () => false
 export const planFunnel = data => (ratesLocked(data) ? { ...STD_FUNNEL } : data.funnel)
 export const ACT = [['nurture', 'Nurtures'], ['set', 'Appointments Set'], ['met', 'Appointments Gone On'], ['clients', 'Clients Taken'], ['uc', 'Under Contract'], ['closed', 'Closings']]
 export const STEPS = ['Start', 'Financial Clarity', 'Net Worth', 'Life by Design', 'Cost of Living', 'Business Expenses', 'Your Business', 'Your Activity', 'Accountability', 'Your Plan']
