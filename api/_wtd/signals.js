@@ -37,7 +37,10 @@ async function onTodaysLists(key) {
   const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(e => { console.log('signals smartLists failed:', e.message); return null })
   const all = (r && (r.smartlists || r.smartLists || r.smartList)) || []
   if (r && !all.length) console.log('signals smartLists reply keys:', Object.keys(r).join(','))
-  else console.log('signals smartLists seen:', all.length, all.slice(0, 40).map(l => l.name).join(' | '))
+  else {
+    console.log('signals smartLists fields:', JSON.stringify(all[0] || {}).slice(0, 600))
+    for (let i = 0; i < all.length; i += 25) console.log('signals smartLists', i + 1, '-', Math.min(i + 25, all.length), 'of', all.length, ':', all.slice(i, i + 25).map(l => `${l.id}=${l.name}${l.folder || l.folderName || l.group || l.groupName ? ' [' + (l.folder || l.folderName || l.group || l.groupName) + ']' : ''}`).join(' | '))
+  }
   const lists = all.filter(l => LIST_RX.test(l.name || ''))
   for (const l of lists) {
     for (let offset = 0; offset < 1000; offset += 100) {
