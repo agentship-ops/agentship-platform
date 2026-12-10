@@ -25,7 +25,7 @@ export default function CommandCenter({ onNavigate }) {
   useEffect(() => { load() }, [])
 
   if (failed || (data && !data.canUse)) {
-    return <ComingSoon title="Command Center" icon="ti-layout-dashboard" description="Your daily scoreboard and nurtures. Ask operations@agentship.com to link your Follow Up Boss account." phase="Almost ready" />
+    return <ComingSoon title="Command Center" icon="ti-layout-dashboard" description={`Your daily scoreboard and nurtures. Ask operations@agentship.com to link your Follow Up Boss account.${data && data.problem ? ` (Reason: ${data.problem}.)` : failed ? ' (Reason: the page could not reach the server.)' : ''}`} phase="Almost ready" />
   }
   if (!data) return <div style={ui.loading}>Loading your day…</div>
 

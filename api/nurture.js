@@ -51,7 +51,7 @@ export default async function handler(req, res) {
     const allowed = canUse(profile, settings)
 
     if (action === 'setup') {
-      if (!allowed) return res.status(200).json({ canUse: false, live: !!settings.motif_live })
+      if (!allowed) return res.status(200).json({ canUse: false, live: !!settings.motif_live, problem: profile.linkProblem || (!profile.fub_user_id ? 'no Follow Up Boss user number on this account' : profile.view_only ? 'view-only account' : 'not turned on yet') })
       const [tf, b, wig] = await Promise.all([
         fub(teamKey, 'GET', 'timeframes?limit=100'), board(profile, today, teamKey),
         currentCommitment(profile, today).catch(() => null), // a WIG problem never blocks the Command Center

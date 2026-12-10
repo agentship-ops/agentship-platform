@@ -88,14 +88,16 @@ export async function linkFubUser(profile) {
   if (!profile || profile.fub_user_id) return profile
   const envName = 'FUB_KEY_' + ((profile.first_name || '') + (profile.last_name || '')).toUpperCase().replace(/[^A-Z]/g, '')
   const key = process.env[envName]
-  if (!key) return profile
+  const why = reason => { console.log('FUB link for', profile.first_name, profile.last_name, '->', reason); return { ...profile, linkProblem: reason } }
+  if (!key) return why(`no ${envName} in Vercel`)
+  let me
+  try { me = await fub(key, 'GET', 'me') } catch (e) { return why(`Follow Up Boss refused ${envName}: ${e.message}`) }
+  if (!me || !me.id) return why('Follow Up Boss returned no user for the key')
   try {
-    const me = await fub(key, 'GET', 'me')
-    if (!me || !me.id) return profile
     await sb(`profiles?id=eq.${profile.id}&fub_user_id=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ fub_user_id: String(me.id) }) })
-    console.log('linked FUB user', me.id, 'to', profile.first_name, profile.last_name)
-    return { ...profile, fub_user_id: String(me.id) }
-  } catch (e) { return profile }
+  } catch (e) { return why('could not save the number: ' + e.message) }
+  console.log('FUB link for', profile.first_name, profile.last_name, '-> linked user', me.id, me.name || '')
+  return { ...profile, fub_user_id: String(me.id) }
 }
 
 // Where the lead's stage goes. Never backward; Closed and Database move forward again.
