@@ -1,0 +1,186 @@
+// api/_wtd/signals.js
+// "Who to call today" on the Command Center (Kalie's Main mockup, Melissa's rules, Dec 10, 2026).
+//
+// Up to 5 high-intent people assigned to the agent who did something in Follow Up Boss in the
+// last 24 hours and are NOT already on today's lists:
+//   - skipped: anyone on the agent's "Follow Up | Clear Daily" or "Chaos Control | Clear Daily"
+//     smart lists (pond lists are not skipped), anyone the agent called today, anyone already
+//     handled from this card today, and anyone in Trash or Closed.
+//   - ranked: asked a question (inquiry) > new lead nobody has called > saved homes >
+//     viewed 3+ homes > other website activity. Back in market (first activity in 6+ months) adds weight.
+// Uses the agent's own FUB key, so smart lists and "assigned to me" read as the agent sees them.
+// No phone numbers or emails ever leave this file.
+
+import { fub, sb, addDays } from './core.js'
+
+export const MAX = 5
+const LIST_RX = /^\s*(follow\s*up|chaos\s*control)\s*\|\s*clear\s*daily/i
+const EVENT_TYPES = ['Inquiry', 'Property Inquiry', 'Seller Inquiry', 'General Inquiry', 'Saved Property', 'Viewed Property', 'Registration', 'Viewed Page', 'Saved Search']
+const NEW_LEAD_DAYS = 3
+const QUIET_DAYS = 180
+const DEAD_STAGES = new Set(['trash', 'closed'])
+
+const hoursAgo = iso => (Date.now() - new Date(iso).getTime()) / 36e5
+export function ago(iso) {
+  const h = hoursAgo(iso)
+  if (h < 1) return 'just now'
+  if (h < 24) return Math.round(h) === 1 ? '1 hour ago' : `${Math.round(h)} hours ago`
+  const d = Math.round(h / 24)
+  return d === 1 ? 'yesterday' : `${d} days ago`
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+const money = n => (n ? '$' + (n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'K') : '')
+
+// Everyone on today's Follow Up / Chaos Control "Clear Daily" lists.
+async function onTodaysLists(key) {
+  const out = new Set()
+  const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(() => null)
+  const lists = ((r && (r.smartlists || r.smartLists)) || []).filter(l => LIST_RX.test(l.name || ''))
+  for (const l of lists) {
+    for (let offset = 0; offset < 1000; offset += 100) {
+      const p = await fub(key, 'GET', `people?smartListId=${l.id}&limit=100&offset=${offset}&fields=id`).catch(() => null)
+      const rows = (p && p.people) || []
+      rows.forEach(x => out.add(String(x.id)))
+      if (rows.length < 100) break
+    }
+  }
+  return { ids: out, lists: lists.map(l => l.name) }
+}
+
+// Recent website activity and inquiries visible to the agent, newest first.
+async function recentEvents(key, since) {
+  const out = []
+  let path = `events?type=${encodeURIComponent(EVENT_TYPES.join(','))}&limit=100`
+  for (let page = 0; page < 4 && path; page++) {
+    const r = await fub(key, 'GET', path).catch(() => null)
+    const rows = (r && r.events) || []
+    rows.forEach(e => { if (e.created && e.created >= since && e.personId) out.push(e) })
+    const oldest = rows.reduce((m, e) => (e.created && e.created < m ? e.created : m), '9999')
+    if (rows.length < 100 || oldest < since) break
+    const next = r && r._metadata && r._metadata.next
+    path = next ? `events?type=${encodeURIComponent(EVENT_TYPES.join(','))}&limit=100&next=${encodeURIComponent(next)}` : null
+  }
+  return out
+}
+
+// People the agent called today (any length), from FUB's call log.
+async function calledToday(teamKey, fubUserId, sinceIso) {
+  const ids = new Set()
+  const r = await fub(teamKey, 'GET', `calls?limit=100&createdAfter=${encodeURIComponent(sinceIso)}`).catch(() => null)
+  ;((r && r.calls) || []).forEach(c => { if (String(c.userId) === String(fubUserId) && c.personId) ids.add(String(c.personId)) })
+  return ids
+}
+
+function describe(p) {
+  const bits = []
+  const ev = p.events
+  const inquiry = ev.find(e => /inquiry/i.test(e.type))
+  const saves = ev.filter(e => /saved property/i.test(e.type))
+  const views = ev.filter(e => /viewed property/i.test(e.type))
+  const searches = ev.filter(e => /saved search/i.test(e.type))
+  if (inquiry) {
+    const where = inquiry.property && (inquiry.property.street || inquiry.property.city)
+    bits.push(`Asked about ${where ? where : 'a home'} ${ago(inquiry.created)}.`)
+  }
+  if (p.newLead) bits.push(`New lead${p.source ? ' from ' + p.source : ''}, came in ${ago(p.created)}. Nobody has called yet.`)
+  const homes = [...saves, ...views].filter(e => e.property)
+  const prices = homes.map(e => Number(e.property.price) || 0).filter(Boolean)
+  const cities = [...new Set(homes.map(e => e.property.city).filter(Boolean))].slice(0, 2)
+  const where = cities.length ? ' in ' + cities.join(' and ') : ''
+  const under = prices.length ? ' around ' + money(Math.round(prices.reduce((a, b) => a + b, 0) / prices.length)) : ''
+  if (saves.length) bits.push(`Saved ${plural(saves.length, 'home')}${where}${under} ${ago(saves[0].created)}.`)
+  else if (views.length) bits.push(`Viewed ${plural(views.length, 'home')}${where}${under}, latest ${ago(views[0].created)}.`)
+  if (searches.length) bits.push(`Saved a search ${ago(searches[0].created)}.`)
+  if (p.backInMarket) bits.push('First activity in over 6 months.')
+  if (p.lastCall) bits.push(`Last call ${ago(p.lastCall)}.`)
+  else if (!p.newLead) bits.push('No calls logged in Follow Up Boss.')
+  return bits.join(' ')
+}
+
+function score(p) {
+  const ev = p.events
+  let s = 0
+  if (ev.some(e => /inquiry/i.test(e.type))) s += 400
+  if (p.newLead) s += 300
+  const saves = ev.filter(e => /saved property|saved search/i.test(e.type)).length
+  const views = ev.filter(e => /viewed property/i.test(e.type)).length
+  if (saves) s += 200 + 10 * saves
+  if (views >= 3) s += 100 + 5 * views
+  else s += 10 * views
+  if (ev.some(e => /viewed page|registration/i.test(e.type))) s += 20
+  if (p.backInMarket) s += 60
+  return s
+}
+function tagOf(p) {
+  if (p.events.some(e => /inquiry/i.test(e.type))) return 'Asked a question'
+  if (p.newLead) return 'New lead'
+  if (p.backInMarket) return 'Back in market'
+  return 'Hot'
+}
+
+// The card's list for one agent. `handled` = FUB person ids already handled from the card today.
+export async function whoToCall({ key, teamKey, fubUserId, today, handled = new Set() }) {
+  const since = new Date(Date.now() - 24 * 36e5).toISOString()
+  // Midnight Eastern today, as an instant (EST/EDT handled by trying both offsets).
+  const startToday = [`${today}T05:00:00Z`, `${today}T04:00:00Z`].find(t => new Date(t) <= new Date()) || `${today}T05:00:00Z`
+
+  const [lists, events, called, fresh] = await Promise.all([
+    onTodaysLists(key),
+    recentEvents(key, since),
+    calledToday(teamKey, fubUserId, startToday),
+    fub(key, 'GET', `people?assignedUserId=${fubUserId}&sort=-created&limit=50&fields=id,name,created,stage,source,contacted,assignedUserId`).catch(() => null),
+  ])
+
+  const people = new Map()
+  const add = (id, extra) => {
+    const k = String(id)
+    if (!people.has(k)) people.set(k, { id: Number(id), events: [] })
+    Object.assign(people.get(k), extra)
+    return people.get(k)
+  }
+  const newCut = addDays(today, -NEW_LEAD_DAYS)
+  ;((fresh && fresh.people) || []).forEach(p => {
+    if (p.created && p.created.slice(0, 10) >= newCut && !Number(p.contacted)) add(p.id, { name: p.name, created: p.created, stage: p.stage, source: p.source, assignedUserId: p.assignedUserId, newLead: true })
+  })
+  events.forEach(e => add(e.personId, {}).events.push(e))
+
+  // Drop anyone already covered, then fill in who they are and whose they are.
+  const skip = id => lists.ids.has(id) || called.has(id) || handled.has(id)
+  for (const id of [...people.keys()]) if (skip(id)) people.delete(id)
+  const unknown = [...people.values()].filter(p => !p.name).map(p => p.id)
+  for (let i = 0; i < unknown.length; i += 50) {
+    const r = await fub(key, 'GET', `people?id=${unknown.slice(i, i + 50).join(',')}&limit=50&fields=id,name,created,stage,source,assignedUserId`).catch(() => null)
+    ;((r && r.people) || []).forEach(p => add(p.id, { name: p.name, created: p.created, stage: p.stage, source: p.source, assignedUserId: p.assignedUserId }))
+  }
+  let ranked = [...people.values()]
+    .filter(p => p.name && String(p.assignedUserId) === String(fubUserId) && !DEAD_STAGES.has(String(p.stage || '').toLowerCase()))
+    .map(p => ({ ...p, events: p.events.sort((a, b) => b.created.localeCompare(a.created)) }))
+    .sort((a, b) => score(b) - score(a))
+    .slice(0, MAX * 2)
+
+  // Last call and "back in market" for the short list only.
+  await Promise.all(ranked.map(async p => {
+    const c = await fub(key, 'GET', `calls?personId=${p.id}&limit=25`).catch(() => null)
+    const calls = ((c && c.calls) || []).map(x => x.created).filter(Boolean).sort()
+    p.lastCall = calls.length ? calls[calls.length - 1] : null
+    if (!p.newLead && p.events.length) {
+      const ev = await fub(key, 'GET', `events?personId=${p.id}&limit=50`).catch(() => null)
+      const older = ((ev && ev.events) || []).map(e => e.created).filter(t => t && t < since).sort()
+      const lastBefore = older.length ? older[older.length - 1] : null
+      const quietCut = new Date(Date.now() - QUIET_DAYS * 864e5).toISOString()
+      p.backInMarket = (lastBefore ? lastBefore < quietCut : (p.created && p.created < quietCut)) && (!p.lastCall || p.lastCall < quietCut)
+    }
+  }))
+  ranked = ranked.sort((a, b) => score(b) - score(a)).slice(0, MAX)
+
+  return {
+    lists: lists.lists,
+    signals: ranked.map(p => ({ personId: p.id, name: p.name, tag: tagOf(p), why: describe(p), at: (p.events[0] && p.events[0].created) || p.created })),
+  }
+}
+
+// Outcomes logged from the card today, so handled people drop off until tomorrow.
+export async function handledToday(agentId, today) {
+  const rows = await sb(`call_signal_log?agent_id=eq.${agentId}&day=eq.${today}&select=fub_person_id`) || []
+  return new Set(rows.map(r => String(r.fub_person_id)))
+}

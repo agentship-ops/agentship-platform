@@ -6,6 +6,8 @@
 //   GET  ?action=search&q=Jor          the agent's FUB contacts matching a name
 //   GET  ?action=sheet&month=2026-12   the Win the Day sheet (saved months come back frozen)
 //   POST { action: 'save', ... }       log a MOTIF nurture and update the lead in FUB
+//   GET  ?action=signals               Who to call today: up to 5 high-intent people not on today's lists
+//   POST { action: 'signal_outcome' }  log what happened with one of them; they drop off until tomorrow
 // Scheduled (x-push-secret header):
 //   POST ?action=freeze                on the 1st, save last month's sheet for every agent
 //   POST ?action=remind                Thursday 5 PM, push a reminder to anyone short of 15
@@ -22,6 +24,7 @@ import {
 import { board } from './_wtd/board.js'
 import { buildSheet, savedMonths, frozenSheet, freezeLastMonth } from './_wtd/sheet.js'
 import { currentCommitment } from './_wtd/wig.js'
+import { whoToCall, handledToday } from './_wtd/signals.js'
 
 const FIRST_MONTH = '2026-12' // MOTIF nurtures started here; earlier months have no nurture data.
 
@@ -107,6 +110,26 @@ export default async function handler(req, res) {
       const mine = await agentKey(profile)
       const p = await fub(mine.key || teamKey, 'GET', `people/${id}?fields=id,name,stage,timeframeId`)
       return res.status(200).json({ person: { id: p.id, name: p.name, stage: p.stage, timeframeId: p.timeframeId } })
+    }
+
+    if (action === 'signals') {
+      if (!allowed) return res.status(200).json({ signals: [] })
+      const mine = await agentKey(profile)
+      if (!mine.key) return res.status(200).json({ signals: [], needsKey: true })
+      const out = await whoToCall({ key: mine.key, teamKey, fubUserId: profile.fub_user_id, today, handled: await handledToday(profile.id, today) })
+      console.log('signals', profile.first_name, 'lists:', out.lists.join(' / ') || 'none matched', 'shown:', out.signals.length)
+      return res.status(200).json({ signals: out.signals, lists: out.lists })
+    }
+
+    if (action === 'signal_outcome' && req.method === 'POST') {
+      const b = req.body || {}
+      const outcome = ['nurture', 'appointment', 'talked', 'no_answer'].includes(b.outcome) ? b.outcome : null
+      if (!allowed || !outcome || !Number(b.personId)) return res.status(400).json({ error: 'Missing the person or the outcome.' })
+      await sb('call_signal_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
+        agent_id: profile.id, fub_person_id: Number(b.personId), day: today, tag: (b.tag || '').toString().slice(0, 40), outcome,
+        deal_created: typeof b.dealCreated === 'boolean' ? b.dealCreated : null,
+      }) })
+      return res.status(200).json({ saved: true })
     }
 
     if (action === 'save' && req.method === 'POST') return res.status(200).json(await save(req.body || {}, profile, settings, today, teamKey))

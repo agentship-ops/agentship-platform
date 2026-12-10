@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import ComingSoon from '../ComingSoon'
 import MotifForm from './MotifForm'
+import WhoToCall from './WhoToCall'
 import { authHeader, GOLD, RED, GREEN, tone, s as ui } from './wtdUi'
 
 // Command Center: the agent's daily home. Layout follows Kalie's approved mockup,
@@ -12,7 +13,8 @@ const DAYS = ['M', 'T', 'W', 'Th', 'F']
 export default function CommandCenter({ onNavigate }) {
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
-  const [form, setForm] = useState(null) // null | { person?, source }
+  const [form, setForm] = useState(null) // null | { person?, source, onDone? }
+  const [signalsKey, setSignalsKey] = useState(0)
 
   async function load() {
     try {
@@ -34,6 +36,14 @@ export default function CommandCenter({ onNavigate }) {
   async function dismiss(id) {
     await supabase.from('nurture_prompts').update({ status: 'dismissed', resolved_at: new Date().toISOString() }).eq('id', id)
     setData(d => ({ ...d, prompts: d.prompts.filter(p => p.id !== id) }))
+  }
+  // From Who to call today: open MOTIF for that person; the card logs it once the nurture saves.
+  async function nurtureFromSignal(row, onDone) {
+    try {
+      const r = await fetch(`/api/nurture?action=person&id=${row.personId}`, { headers: await authHeader() })
+      const j = await r.json()
+      setForm({ person: j.person, source: 'signal', onDone })
+    } catch (e) { setForm({ person: { id: row.personId, name: row.name }, source: 'signal', onDone }) }
   }
   async function runFromCard(card) {
     try {
@@ -156,11 +166,7 @@ export default function CommandCenter({ onNavigate }) {
         )}
 
         {/* 6. Who to call today */}
-        <section style={ui.dashed}>
-          <div style={{ fontWeight: 600 }}>Who to call today</div>
-          <div style={ui.hint}>Leads that need your attention right now will show up here. For scheduled follow-up, work your smart lists in Follow Up Boss.</div>
-          <div style={ui.hint}>No phone numbers here on purpose. Every call goes through Follow Up Boss so it's recorded and transcribed.</div>
-        </section>
+        <WhoToCall onNurture={nurtureFromSignal} refreshKey={signalsKey} />
 
         {/* 7. This week's commitment */}
         <WigCommitment wig={data.wig} onOpen={v => onNavigate && onNavigate(v)} />
@@ -177,7 +183,7 @@ export default function CommandCenter({ onNavigate }) {
           initialPerson={form.person}
           source={form.source}
           onClose={() => { setForm(null); load() }}
-          onSaved={() => load()}
+          onSaved={() => { if (form.onDone) form.onDone(); load(); setSignalsKey(k => k + 1) }}
         />
       )}
     </div>
