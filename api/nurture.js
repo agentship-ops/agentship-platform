@@ -19,7 +19,7 @@
 import webpush from 'web-push'
 import {
   env, fub, sb, personFromRequest, easternToday, addDays, weekStart, windowStart, agentKey, nextStage,
-  settingsRow, canUse, ORDER, CADENCE, OUTCOMES,
+  settingsRow, canUse, ORDER, CADENCE, OUTCOMES, linkFubUser,
 } from './_wtd/core.js'
 import { board } from './_wtd/board.js'
 import { buildSheet, savedMonths, frozenSheet, freezeLastMonth } from './_wtd/sheet.js'
@@ -46,7 +46,7 @@ export default async function handler(req, res) {
       return res.status(200).json(await remind(today, settings))
     }
 
-    const profile = await personFromRequest(req)
+    const profile = await linkFubUser(await personFromRequest(req))
     if (!profile) return res.status(401).json({ error: 'Please sign in again.' })
     const allowed = canUse(profile, settings)
 

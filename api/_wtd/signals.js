@@ -34,8 +34,11 @@ const money = n => (n ? '$' + (n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + '
 // Everyone on today's Follow Up / Chaos Control "Clear Daily" lists.
 async function onTodaysLists(key) {
   const out = new Set()
-  const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(() => null)
-  const lists = ((r && (r.smartlists || r.smartLists)) || []).filter(l => LIST_RX.test(l.name || ''))
+  const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(e => { console.log('signals smartLists failed:', e.message); return null })
+  const all = (r && (r.smartlists || r.smartLists || r.smartList)) || []
+  if (r && !all.length) console.log('signals smartLists reply keys:', Object.keys(r).join(','))
+  else console.log('signals smartLists seen:', all.length, all.slice(0, 40).map(l => l.name).join(' | '))
+  const lists = all.filter(l => LIST_RX.test(l.name || ''))
   for (const l of lists) {
     for (let offset = 0; offset < 1000; offset += 100) {
       const p = await fub(key, 'GET', `people?smartListId=${l.id}&limit=100&offset=${offset}&fields=id`).catch(() => null)
@@ -60,6 +63,7 @@ async function recentEvents(key, since) {
     const next = r && r._metadata && r._metadata.next
     path = next ? `events?type=${encodeURIComponent(EVENT_TYPES.join(','))}&limit=100&next=${encodeURIComponent(next)}` : null
   }
+  console.log('signals events in last 24h:', out.length)
   return out
 }
 

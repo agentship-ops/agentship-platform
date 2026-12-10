@@ -82,6 +82,22 @@ export async function agentKey(profile) {
   }
 }
 
+// A platform login with no Follow Up Boss user number, but whose own key is in Vercel
+// (FUB_KEY_FIRSTLAST): ask FUB who the key belongs to and save that number once.
+export async function linkFubUser(profile) {
+  if (!profile || profile.fub_user_id) return profile
+  const envName = 'FUB_KEY_' + ((profile.first_name || '') + (profile.last_name || '')).toUpperCase().replace(/[^A-Z]/g, '')
+  const key = process.env[envName]
+  if (!key) return profile
+  try {
+    const me = await fub(key, 'GET', 'me')
+    if (!me || !me.id) return profile
+    await sb(`profiles?id=eq.${profile.id}&fub_user_id=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ fub_user_id: String(me.id) }) })
+    console.log('linked FUB user', me.id, 'to', profile.first_name, profile.last_name)
+    return { ...profile, fub_user_id: String(me.id) }
+  } catch (e) { return profile }
+}
+
 // Where the lead's stage goes. Never backward; Closed and Database move forward again.
 export function nextStage(current, outcome) {
   const cur = (current || '').trim().toLowerCase()
