@@ -14,7 +14,6 @@
 import { fub, sb, addDays } from './core.js'
 
 export const MAX = 5
-const LIST_RX = /^\s*(follow\s*up|chaos\s*control)\s*\|\s*clear\s*daily/i
 const EVENT_TYPES = ['Inquiry', 'Property Inquiry', 'Seller Inquiry', 'General Inquiry', 'Saved Property', 'Viewed Property', 'Registration', 'Viewed Page', 'Saved Search']
 const NEW_LEAD_DAYS = 3
 const QUIET_DAYS = 180
@@ -31,26 +30,33 @@ export function ago(iso) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const money = n => (n ? '$' + (n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'K') : '')
 
-// Everyone on today's Follow Up / Chaos Control "Clear Daily" lists.
+// Everyone on today's "Follow Up | Clear Daily" and "Chaos Control | Clear Daily" lists.
+// FUB's API gives no folder names and repeats list names across folders, so the lists are
+// named here by their FUB number, matched to Melissa's screenshot of the two folders (Dec 10, 2026).
+// Pond lists are left out on purpose.
+export const CLEAR_DAILY = {
+  196: 'Hand Raisers', 197: 'Recently Active', 198: 'New Leads', 199: 'Watch Leads',
+  200: 'Weekly Nurtures', 201: 'Bi-Weekly Nurtures', 202: 'Monthly Nurtures', 203: 'Quarterly Nurtures',
+  239: 'Winston Handoffs', 240: 'Winston Handoffs', // two lists share this name; the log below shows which one holds people
+  180: 'Current Clients', 213: 'At Risk', 181: 'Nurtures W/O Timeframe', 126: 'Missing DTD2 Tags',
+}
 async function onTodaysLists(key) {
   const out = new Set()
-  const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(e => { console.log('signals smartLists failed:', e.message); return null })
-  const all = (r && (r.smartlists || r.smartLists || r.smartList)) || []
-  if (r && !all.length) console.log('signals smartLists reply keys:', Object.keys(r).join(','))
-  else {
-    console.log('signals smartLists fields:', JSON.stringify(all[0] || {}).slice(0, 600))
-    for (let i = 0; i < all.length; i += 25) console.log('signals smartLists', i + 1, '-', Math.min(i + 25, all.length), 'of', all.length, ':', all.slice(i, i + 25).map(l => `${l.id}=${l.name}${l.folder || l.folderName || l.group || l.groupName ? ' [' + (l.folder || l.folderName || l.group || l.groupName) + ']' : ''}`).join(' | '))
-  }
-  const lists = all.filter(l => LIST_RX.test(l.name || ''))
-  for (const l of lists) {
-    for (let offset = 0; offset < 1000; offset += 100) {
-      const p = await fub(key, 'GET', `people?smartListId=${l.id}&limit=100&offset=${offset}&fields=id`).catch(() => null)
-      const rows = (p && p.people) || []
+  const counts = []
+  for (const id of Object.keys(CLEAR_DAILY)) {
+    let total = null
+    for (let offset = 0; offset < 3000; offset += 100) {
+      const p = await fub(key, 'GET', `people?smartListId=${id}&limit=100&offset=${offset}&fields=id`).catch(() => null)
+      if (!p) break
+      if (total === null) total = p._metadata && p._metadata.total
+      const rows = p.people || []
       rows.forEach(x => out.add(String(x.id)))
       if (rows.length < 100) break
     }
+    counts.push(`${id} ${CLEAR_DAILY[id]}: ${total === null ? 'not visible' : total}`)
   }
-  return { ids: out, lists: lists.map(l => l.name) }
+  console.log('signals Clear Daily lists:', counts.join(' | '))
+  return { ids: out, lists: counts }
 }
 
 // Recent website activity and inquiries visible to the agent, newest first.
