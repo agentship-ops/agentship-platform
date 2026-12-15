@@ -31,3 +31,21 @@ const act = fubActuals(rows, 2027); const s = plSum(d, act, 2, 2)
 assert.equal(R(s.take), 4680 + 8400); assert.equal(R(s.zfee), 4800); assert.equal(act.months[2].closed, 2)
 assert.ok(/zillow/i.test('Zillow Flex') && !/zillow/i.test('Sphere'))
 console.log('5. Zillow flag drives the math: pass')
+// 6. Goals that add up (Dec 15, 2026): Michelle's 2027 plan, 29 closings at 20/67/79/43/90.
+import { monthGoal, goalThru, weekAvg, monthAvg, chainFor, zillowLever, lbdDeals, summarize } from '../src/lib/myBusiness/calc.js'
+const mch = chainFor(29, { nurture: 20, set: 67, met: 79, clients: 43, uc: 90 })
+for (const key of ['closed', 'uc', 'clients', 'met', 'set', 'nurture']) {
+  const months = Array.from({ length: 12 }, (_, m) => monthGoal(mch[key], m))
+  assert.equal(months.reduce((a, b) => a + b, 0), R(mch[key]), key + ' months add up to the year')
+  assert.equal(goalThru(mch[key], 11), R(mch[key]))
+}
+assert.deepEqual(Array.from({ length: 12 }, (_, m) => monthGoal(29, m)), [2, 3, 2, 3, 2, 3, 2, 2, 3, 2, 3, 2])
+assert.equal(monthGoal(mch.clients, 0), 6); assert.equal(monthGoal(mch.nurture, 0), 59)
+assert.equal(weekAvg(29), 0.6); assert.equal(weekAvg(mch.set), 2.7); assert.equal(weekAvg(mch.nurture), 14); assert.equal(monthAvg(29), 2.4)
+// The Zillow lever and the life by design deals.
+const lev = zillowLever({ tx: 29, division: 'program', plan: { gci: 285360, zfee: 85608 } })
+assert.equal(R(lev.zp * 100), 75); assert.equal(R(lev.perClosing), 197); assert.equal(Math.round(lev.perYear / 100) * 100, 5700)
+assert.equal(zillowLever({ tx: 10, division: 'program', plan: { gci: 100000, zfee: 0 } }), null)
+assert.equal(lbdDeals(29, 21), 8); assert.equal(lbdDeals(5, 9), 0)
+const sm = summarize(d); assert.equal(sm.targets.closed.months.reduce((a, b) => a + b, 0), sm.tx)
+console.log('6. Goals add up and Zillow lever: pass')

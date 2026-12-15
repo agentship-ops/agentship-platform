@@ -58,6 +58,21 @@ export function easternToday() {
 export function addDays(iso, n) {
   const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10)
 }
+// A plan's goal for one month (Melissa, Dec 15, 2026, same rule as My Business monthGoal): the
+// plan's running total at the end of the month, rounded, minus the one at the end of the month
+// before, so the twelve months add up to the yearly plan. A summary without the yearly chain
+// falls back to its saved monthly target, rounded up.
+export function planMonth(plan, key, iso) {
+  if (!plan) return 0
+  const yr = plan.chain && Number(plan.chain[key])
+  if (yr) {
+    const m = Number(iso.slice(5, 7)) - 1
+    return Math.round(yr * (m + 1) / 12) - (m > 0 ? Math.round(yr * m / 12) : 0)
+  }
+  const t = plan.targets && plan.targets[key]
+  return Math.ceil(Number(t && t.monthly) || 0)
+}
+
 export function dow(iso) { return new Date(iso + 'T12:00:00Z').getUTCDay() } // Sun 0 .. Sat 6
 // The Saturday that starts a date's nurture week (Saturday through Friday).
 export function weekStart(iso) { return addDays(iso, -((dow(iso) + 1) % 7)) }

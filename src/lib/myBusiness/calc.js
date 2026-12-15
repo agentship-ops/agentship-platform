@@ -72,6 +72,15 @@ export const $f = n => (n < -0.5 ? '-' : '') + '$' + Math.round(Math.abs(n)).toL
 export const $neg = n => (n > 0.5 ? '(' + $f(n) + ')' : '$0')
 export const R = n => Math.round(n)
 export const U = n => Math.ceil(n - 1e-9)
+// Goals that add up (Melissa, Dec 15, 2026). A month's goal is where the plan should be by the end
+// of that month, rounded, minus where it should be by the end of the month before, so the twelve
+// months always add up to the yearly goal (29 closings spread 2, 3, 2, 3 ... and total 29, not 36).
+export const goalThru = (yr, m) => Math.round((yr || 0) * (m + 1) / 12)
+export const monthGoal = (yr, m) => goalThru(yr, m) - (m > 0 ? goalThru(yr, m - 1) : 0)
+// An average week or month: one decimal under 10 (0.6 closings a week), whole numbers from 10 up.
+export const avgGoal = n => (n < 10 ? Math.round(n * 10) / 10 : Math.round(n))
+export const weekAvg = yr => avgGoal((yr || 0) / 52)
+export const monthAvg = yr => avgGoal((yr || 0) / 12)
 export const filled = x => x !== undefined && x !== null && String(x).trim() !== ''
 // Highest rate allowed for each funnel step. Under Contract to Closed tops out
 // at 90% (Melissa, Oct 16, 2026): a rate set lower stays as the agent set it.
@@ -162,13 +171,13 @@ export const STD_FLOOR = { nurtures_per_week: 15, appts_set_per_week: 4, appts_h
 // "What it takes": each stage per year, month and week, and the agent's target,
 // which is the plan or the standard, whichever is higher. carried = the standard is higher.
 export function whatItTakes(chain, std = STD_FLOOR) {
-  const wk = (key, floor) => { const plan = U((chain[key] || 0) / 52); return { target: Math.max(plan, floor || 0), unit: 'week', carried: !!floor && floor > plan } }
-  const mo = (key, floor) => { const plan = U((chain[key] || 0) / 12); return { target: Math.max(plan, floor || 0), unit: 'month', carried: !!floor && floor > plan } }
+  const wk = (key, floor) => { const plan = weekAvg(chain[key]); return { target: Math.max(plan, floor || 0), unit: 'week', carried: !!floor && floor > plan } }
+  const mo = (key, floor) => { const plan = monthAvg(chain[key]); return { target: Math.max(plan, floor || 0), unit: 'month', carried: !!floor && floor > plan } }
   const T = {
     nurture: wk('nurture', std.nurtures_per_week), set: wk('set', std.appts_set_per_week), met: wk('met', std.appts_held_per_week),
     clients: mo('clients', std.taken_per_month_phase1), uc: mo('uc'), closed: mo('closed'),
   }
-  return ACT.map(([key, label]) => ({ key, label, year: R(chain[key] || 0), month: U((chain[key] || 0) / 12), week: U((chain[key] || 0) / 52), ...T[key] }))
+  return ACT.map(([key, label]) => ({ key, label, year: R(chain[key] || 0), month: monthAvg(chain[key]), week: weekAvg(chain[key]), ...T[key] }))
 }
 
 // Conversion rates from Follow Up Boss (Melissa, Dec 8, 2026). Same rule for Program and Collective:
@@ -316,11 +325,12 @@ export function actualRates(nurtures, act) {
 export function summarize(data) {
   const k = calc(data)
   const targets = {}
-  ACT.forEach(([key]) => { const n = k.chain[key] || 0; targets[key] = { annual: R(n), monthly: U(n / 12), weekly: U(n / 52) } })
+  // monthly and weekly are averages (see avgGoal); months holds each month's goal, adding up to annual.
+  ACT.forEach(([key]) => { const n = k.chain[key] || 0; targets[key] = { annual: R(n), monthly: monthAvg(n), weekly: weekAvg(n), months: MONTHS.map((_, m) => monthGoal(n, m)) } })
   return {
     name: data.profile.name || '', division: data.profile.division,
     income: k.income, tx: k.tx, gci: k.plan.gci, volume: k.volume, breakEven: k.breakEven, blended: k.blended,
-    plan: k.plan, funnel: Object.fromEntries(Object.entries(planFunnel(data)).map(([key, v]) => [key, capRate(v, key)])), chain: k.chain, targets,
+    zp: k.zp, dealGci: k.gci, plan: k.plan, funnel: Object.fromEntries(Object.entries(planFunnel(data)).map(([key, v]) => [key, capRate(v, key)])), chain: k.chain, targets,
     nurtures: nurturesOf(data),
     acc: { self: data.acc.self || '', leader: data.acc.leader || '' },
   }
@@ -342,6 +352,21 @@ export function goalsRow(userId, year, data, committedAt) {
     committed_at: committedAt || null,
   }
 }
+
+// The Zillow lever on a plan summary: what moving 10% of the business from Zillow to the agent's
+// own leads adds to each closing and across the year. Older summaries have no zp or dealGci, so
+// they are worked out from the planned P&L.
+export function zillowLever(s) {
+  if (!s || !s.tx || !s.plan || !s.plan.gci) return null
+  const dealGci = s.dealGci || s.plan.gci / s.tx
+  const zp = s.zp != null ? s.zp : s.plan.zfee / (s.plan.gci * ZILLOW_FEE)
+  const sp = SPLITS[s.division] || SPLITS.collective
+  const perClosing = 0.1 * (dealGci * sp.nz - dealGci * (1 - ZILLOW_FEE) * sp.z)
+  if (zp < 0.1 || perClosing < 1) return null
+  return { zp, perClosing, perYear: perClosing * s.tx }
+}
+// Deals that fund life by design: everything past the deals that cover cost of living and business.
+export const lbdDeals = (tx, breakEven) => Math.max(0, (tx || 0) - (breakEven || 0))
 
 export const headline = data => { const k = calc(data); return { income: k.income, tx: k.tx, gci: k.plan.gci } }
 

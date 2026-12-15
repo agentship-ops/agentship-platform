@@ -1,6 +1,6 @@
 // api/_wtd/wig.js
 // WIG meetings: the schedule, each agent's six numbers, commitments and commitment status.
-import { sb, addDays, dow } from './core.js'
+import { sb, addDays, dow, planMonth } from './core.js'
 import { standardFor, planFor } from './board.js'
 import { easternNow, oneOnOneItems, stateOf } from './oneonone.js'
 
@@ -71,7 +71,7 @@ export async function sixNumbers(members, through) {
     const std = stdBy[m.division || 'collective'] || {}
     const t = (plans[i] && plans[i].targets) || {}
     const weekly = (stdWeek, key) => Math.ceil((Math.max(stdWeek || 0, Number(t[key] && t[key].weekly) || 0) / 5) * days)
-    const monthly = (stdMonth, key) => Math.max(stdMonth || 0, Math.ceil(Number(t[key] && t[key].monthly) || 0))
+    const monthly = (stdMonth, key) => Math.max(stdMonth || 0, planMonth(plans[i], key, through))
     const mine = (deals || []).filter(d => String(d.owner_fub_user_id) === String(m.fub_user_id))
     out[m.id] = {
       linked: !!m.fub_user_id,

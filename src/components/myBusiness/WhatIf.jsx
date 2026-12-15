@@ -2,7 +2,7 @@
 // with the standard floor, the lever, the capacity check at 36 closings, and a
 // What-if sandbox that never saves.
 import { useState } from 'react'
-import { FUNNEL, STD_FUNNEL, MAX_RATE, chainFor, whatItTakes, STD_FLOOR, U, R } from '../../lib/myBusiness/calc'
+import { FUNNEL, STD_FUNNEL, MAX_RATE, chainFor, whatItTakes, STD_FLOOR, R, weekAvg } from '../../lib/myBusiness/calc'
 
 const GOLD = '#C9A84C'
 const UP = '#7CC98A'
@@ -79,7 +79,7 @@ export function TakesTable({ chain, std }) {
         ))}</tbody>
       </table></div>
       <p className="note">
-        Monthly and weekly numbers round up. Your target is the higher of your plan or the Agentship standard
+        Monthly and weekly numbers are averages, so they add up to your year. Under 10 they show one decimal. Your target is the higher of your plan or the Agentship standard
         ({std.nurtures_per_week} nurtures, {std.appts_set_per_week} appointments set and {std.appts_held_per_week} gone on a week, {std.taken_per_month_phase1} client taken a month).
         <b style={{ color: GOLD }}> Gold</b> means the standard is carrying you.
       </p>
@@ -150,7 +150,7 @@ export function WhatIfCard({ tx, funnel, std }) {
       <TakesTable chain={chain} std={std} />
       <Lever tx={w.tx} rates={w.rates} against={start.rates} againstLabel="your plan’s rates" />
       {w.tx !== start.tx && (
-        <p className="note">At {w.tx} closings you’d need about {U((chain.nurture || 0) / 52)} nurtures a week, compared with {U((chainFor(start.tx, start.rates).nurture || 0) / 52)} in your plan.</p>
+        <p className="note">At {w.tx} closings you’d need about {weekAvg(chain.nurture)} nurtures a week, compared with {weekAvg(chainFor(start.tx, start.rates).nurture)} in your plan.</p>
       )}
     </div>
   )

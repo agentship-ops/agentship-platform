@@ -1,13 +1,16 @@
 // Download PDF: the agent's own copy of their plan (includes private sections).
 // Ported from the prototype's planDoc and buildPDF.
-import { calc, ACT, LBD, PROTECTION, R, U, $f, $neg, num, laneName } from './calc'
+import { calc, ACT, LBD, PROTECTION, R, $f, num, laneName, weekAvg, monthAvg, lbdDeals, zillowLever } from './calc'
 
 export function planDoc(data, year) {
   const k = calc(data), p = k.plan
   const secs = []
-  secs.push({ title: 'Your Goals', head: ['', ''], rows: [['Income goal', $f(k.income)], ['Transaction goal', String(k.tx || '-')], ['GCI goal', $f(p.gci)], ['Sales volume goal', $f(k.volume)], ['Break-even deals', String(k.breakEven || '-')], ['Take-home per deal', $f(k.blended)]] })
-  secs.push({ title: 'Your Activity', head: ['', 'This year', 'Each month', 'Each week'], rows: ACT.map(([key, l]) => { const n = k.chain[key] || 0; return [l, String(R(n)), String(U(n / 12)), String(U(n / 52))] }), key: [5] })
-  secs.push({ title: 'Your Planned P&L', head: ['', String(year)], rows: [['Gross commission (GCI)', $f(p.gci)], ['  Zillow referral fees', $neg(p.zfee)], ['  Agentship split', $neg(p.split)], ['Your commission income', $f(p.take)], ['  KW royalty and cap', $neg(p.kw)], ['  Business expenses', $neg(p.exp)], ['Net profit', $f(p.net)], ['Your income goal', $f(k.income)]], key: [3, 6] })
+  secs.push({ title: 'Your Goals', head: ['', ''], rows: [['Income goal', $f(k.income)], ['Transaction goal', String(k.tx || '-')], ['GCI goal', $f(p.gci)], ['Sales volume goal', $f(k.volume)], ['Deals that cover your living costs and business', String(k.breakEven || '-')], ['Deals that fund your life by design', String(k.tx ? lbdDeals(k.tx, k.breakEven) : '-')], ['What each closing pays you', $f(k.blended)]] })
+  secs.push({ title: 'Your Activity', head: ['', 'This year', 'Each month', 'Each week'], rows: ACT.map(([key, l]) => { const n = k.chain[key] || 0; return [l, String(R(n)), String(monthAvg(n)), String(weekAvg(n))] }), key: [5] })
+  secs.push({ title: 'Your Planned P&L', head: ['', String(year)], rows: [['Gross commission (GCI)', $f(p.gci)], ['Where your GCI goes', ''], ['  Zillow referral fees, on deals Zillow brought you', $f(p.zfee)], ['  Your Agentship partnership', $f(p.split)], ['Your commission income', $f(p.take)], ['Running your business', ''], ['  KW royalty and cap', $f(p.kw)], ['  Business expenses', $f(p.exp)], ['Your net profit', $f(p.net)], ['Your income goal', $f(k.income)]]
+    .concat(p.net - k.income > 0.5 ? [['  Cushion from rounding up to whole deals', '+' + $f(p.net - k.income)]] : []), key: [4, 8] })
+  const z = zillowLever({ tx: k.tx, zp: k.zp, dealGci: k.gci, division: data.profile.division, plan: p })
+  if (z) secs.push({ title: 'The Zillow Lever', text: [['', `About ${R(z.zp * 100)}% of your plan comes from Zillow. Every 10% you move to your own leads adds about ${$f(z.perClosing)} to each closing, or about ${$f(Math.round(z.perYear / 100) * 100)} across your ${k.tx} deals.`]] })
   const lbd = []
   LBD.forEach(([key]) => (data.lbd[key] || []).forEach(r => { if (String(r.d).trim() || num(r.c)) lbd.push([r.d || '-', r.t || '', $f(num(r.c))]) }))
   lbd.push(['Total', '', $f(k.a)])
@@ -16,7 +19,7 @@ export function planDoc(data, year) {
   secs.push({ title: 'Accountability', text: [['How I\'ll hold myself accountable', data.acc.self || 'Not answered yet.'], ['How I want my leader to hold me accountable', data.acc.leader || 'Not answered yet.']] })
   const name = data.profile.name
   return {
-    title: `${name ? name + "'s" : 'My'} ${year} Business Plan`,
+    title: `${name ? name + ':' : 'My'} ${year} Business Plan`,
     sub: laneName(data.profile.division) + ', Agentship Business Planning Clinic',
     secs,
     file: `${(name || 'My').replace(/[^A-Za-z0-9 ]/g, '').trim().replace(/\s+/g, '-') || 'My'}-${year}-Business-Plan`,

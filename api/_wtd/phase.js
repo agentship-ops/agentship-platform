@@ -6,7 +6,7 @@
 // target and a streak isn't cut short mid-month (Melissa, Dec 8, 2026).
 // Leaders are prompted to unlock at 250 nurtures from outside the agent's initial list,
 // then again every 50 after that if they choose "Not yet".
-import { sb, addDays, weekStart } from './core.js'
+import { sb, addDays, weekStart, planMonth } from './core.js'
 
 export const FIRST_PROMPT = 250
 export const PROMPT_EVERY = 50
@@ -46,12 +46,12 @@ export async function phaseInfo(agentId, today) {
 }
 
 // Target for a Phase 2 focus: the standard, or the plan if higher. Weekly for appointments,
-// monthly for clients taken.
-export function focusTarget(focus, std, plan) {
+// monthly for clients taken (this month's own plan goal, see planMonth).
+export function focusTarget(focus, std, plan, today) {
   const f = FOCUS[focus]
   const t = (plan && plan.targets && plan.targets[f.plan]) || {}
   const s = Number(std[f.std]) || (f.monthly ? 3 : 1)
-  const p = Math.ceil(Number(f.monthly ? t.monthly : t.weekly) || 0)
+  const p = f.monthly ? planMonth(plan, f.plan, today) : Math.ceil(Number(t.weekly) || 0)
   return { std: s, goal: Math.max(s, p) }
 }
 
@@ -92,7 +92,7 @@ export async function focusBoard(profile, focus, std, plan, today) {
   const deals = profile.fub_user_id
     ? await sb(`leaderboard_deals?owner_fub_user_id=eq.${profile.fub_user_id}&${f.field}=gte.${periods[0].from}&select=${f.field},${f.next},client_name,side`) || []
     : []
-  const t = focusTarget(focus, std, plan)
+  const t = focusTarget(focus, std, plan, today)
   const now = periods[periods.length - 1]
   const sideOf = s => (s ? (/sell|list/i.test(s) ? 'Seller' : 'Buyer') : '')
   const items = deals.filter(d => d[f.field] >= now.from && d[f.field] <= today)

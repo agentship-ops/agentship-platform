@@ -1,6 +1,6 @@
 // api/_wtd/board.js
 // Everything the Command Center shows: scoreboard, chains, this week, prompt cards.
-import { sb, fub, addDays, weekStart, dow } from './core.js'
+import { sb, fub, addDays, weekStart, dow, planMonth } from './core.js'
 import { phaseOf, focusBoard, FOCUS } from './phase.js'
 
 const WEEKS_BACK = 10
@@ -72,11 +72,10 @@ export async function scoreboard(fubUserId, today, std, plan, phase = 1) {
   const deals = await sb(`leaderboard_deals?owner_fub_user_id=eq.${fubUserId}&or=(signed_date.gte.${m0},under_contract_date.gte.${m0})&select=signed_date,under_contract_date`) || []
   const taken = deals.filter(d => d.signed_date && d.signed_date >= m0 && d.signed_date <= today).length
   const uc = deals.filter(d => d.under_contract_date && d.under_contract_date >= m0 && d.under_contract_date <= today).length
-  const t = (plan && plan.targets) || {}
   // Phase 2 raises the clients-taken floor (standards.taken_floor_phase2).
   const floor = phase === 2 ? (std.taken_floor_phase2 || 3) : (std.taken_per_month_phase1 || 1)
-  const takenTarget = Math.max(floor, Math.ceil(Number(t.clients && t.clients.monthly) || 0))
-  const ucTarget = Math.max(1, Math.ceil(Number(t.uc && t.uc.monthly) || 0))
+  const takenTarget = Math.max(floor, planMonth(plan, 'clients', today))
+  const ucTarget = Math.max(1, planMonth(plan, 'uc', today))
   return { taken, takenTarget, uc, ucTarget }
 }
 

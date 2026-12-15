@@ -3,10 +3,10 @@
 import { createPortal } from 'react-dom'
 import {
   CLARITY, PROTECTION, LBD, COL_DEFAULT, FUNNEL, ACT, STEPS, LOCKED_STEPS, STD_FUNNEL, ROYALTY, ZILLOW_FEE,
-  calc, nwTot, R, U, $f, $neg, num, uid, laneName, MAX_RATE,
+  calc, nwTot, R, $f, $neg, num, uid, laneName, MAX_RATE, weekAvg, monthAvg, lbdDeals,
 } from '../../lib/myBusiness/calc'
 import { Private, Shared, Money, Pct, Text, Freq, LockIcon, fmtDate } from './ui'
-import { PlanPLRows, PlanHistory } from './LeaderCard'
+import { PlanPLRows, PlanHistory, CushionNote, ZillowCallout } from './LeaderCard'
 import { TakesTable, Lever, Capacity, WhatIfCard, RatesTable } from './WhatIf'
 import { STD_FLOOR, planFunnel, ratesDiffer } from '../../lib/myBusiness/calc'
 
@@ -15,8 +15,31 @@ const K = i => <p className="kicker">Step {i + 1} of {STEPS.length}</p>
 function FunnelRows({ k }) {
   return ACT.map(([key, l]) => {
     const n = k.chain[key] || 0
-    return <tr key={key} className={key === 'closed' ? 'key' : undefined}><td>{l}</td><td>{R(n)}</td><td>{U(n / 12)}</td><td>{U(n / 52)}</td></tr>
+    return <tr key={key} className={key === 'closed' ? 'key' : undefined}><td>{l}</td><td>{R(n)}</td><td>{monthAvg(n)}</td><td>{weekAvg(n)}</td></tr>
   })
+}
+
+// Where Your GCI Goes (Melissa, Dec 15, 2026): the year's GCI split into Zillow, the Agentship
+// partnership, and the agent, with the Zillow lever under it.
+function GciGoes({ k, division }) {
+  const p = k.plan
+  if (!k.tx || !p.gci) return null
+  const w = v => (v / p.gci * 100).toFixed(2) + '%'
+  return (
+    <>
+      <h2 style={{ marginTop: 30 }}>Where Your GCI Goes</h2>
+      <p className="note">Your {k.tx} closings bring in {$f(p.gci)}. Here's where every dollar lands.</p>
+      <div className="gcibar" role="img" aria-label={`Zillow ${$f(p.zfee)}, Agentship partnership ${$f(p.split)}, you ${$f(p.take)}`}>
+        <i style={{ width: w(p.zfee), background: '#3A3830' }} /><i style={{ width: w(p.split), background: '#6B5C2E' }} /><i style={{ width: w(p.take), background: 'var(--gold)' }} />
+      </div>
+      <div className="gcirow">
+        <div><span><i style={{ background: '#3A3830' }} />Zillow, on deals Zillow brought you</span><b>{$f(p.zfee)}</b></div>
+        <div><span><i style={{ background: '#6B5C2E' }} />Your Agentship partnership</span><b>{$f(p.split)}</b></div>
+        <div><span><i style={{ background: 'var(--gold)' }} />You</span><b style={{ color: 'var(--gold-text)' }}>{$f(p.take)}</b></div>
+      </div>
+      <ZillowCallout s={{ tx: k.tx, zp: k.zp, dealGci: k.gci, division, plan: p }} />
+    </>
+  )
 }
 
 function BizTable({ k }) {
@@ -27,9 +50,9 @@ function BizTable({ k }) {
         <thead><tr><th>On one average deal</th><th>Non-Zillow</th><th>Zillow</th></tr></thead>
         <tbody>
           <tr><td>Gross commission</td><td>{$f(k.gci)}</td><td>{$f(k.gci)}</td></tr>
-          <tr><td>Zillow's 40% off the top</td><td>—</td><td>{$neg(k.gci * ZILLOW_FEE)}</td></tr>
+          <tr><td>Zillow's 40% off the top</td><td>—</td><td>{$f(k.gci * ZILLOW_FEE)}</td></tr>
           <tr><td>Your split</td><td>{R(sp.nz * 100)}%</td><td>{R(sp.z * 100)}%</td></tr>
-          <tr className="key"><td>You take home</td><td>{$f(k.netNZ)}</td><td>{$f(k.netZ)}</td></tr>
+          <tr className="key"><td>What each closing pays you</td><td>{$f(k.netNZ)}</td><td>{$f(k.netZ)}</td></tr>
         </tbody>
       </table></div>
       <p className="note">Zillow's 40% comes off before your split.</p>
@@ -51,7 +74,7 @@ function LastYearGlance({ glance }) {
           {row('Closings', k.tx || '—', a.deals)}
           {row('Gross commission (GCI)', $f(k.plan.gci), $f(a.gci))}
           {row('Commission income', $f(k.plan.take), $f(a.take))}
-          {row('Net profit', $f(k.plan.net), $f(a.net))}
+          {row('Your net profit', $f(k.plan.net), $f(a.net))}
           {row('Personal net worth', $f(k.pS.nw) + ' (start)', $f(pEnd) + ' (end)')}
         </tbody>
       </table></div>
@@ -244,9 +267,10 @@ export default function PlanSteps(props) {
           <div className="step-line"><span>Plus business expenses</span><b>{$f(k.bizYr)}</b></div>
           <div className="step-line"><span>Plus KW royalty and cap</span><b>{$f(k.kw)}</b></div>
           <div className="step-line"><span>Take-home your deals need to produce</span><b>{$f(k.need)}</b></div>
-          <div className="step-line"><span>Divided by your average take-home per deal</span><b>{$f(k.blended)}</b></div>
+          <div className="step-line"><span>Divided by what each closing pays you</span><b>{$f(k.blended)}</b></div>
           <div className="step-line result"><span>Your transaction goal</span><b>{k.tx || '—'}</b></div>
-          <div className="step-line"><span>Deals just to cover your cost of living and business</span><b>{k.breakEven || '—'}</b></div>
+          <div className="step-line"><span>Deals that cover your living costs and business</span><b>{k.breakEven || '—'}</b></div>
+          <div className="step-line"><span>Deals that fund your life by design</span><b style={{ color: 'var(--gold-text)' }}>{k.tx ? lbdDeals(k.tx, k.breakEven) : '—'}</b></div>
         </div>
       </>
     )
@@ -291,7 +315,7 @@ export default function PlanSteps(props) {
     return (
       <>
         <p className="kicker">{laneName(data.profile.division)}</p>
-        <h1>{data.profile.name ? data.profile.name + "'s" : 'Your'} {year} Plan</h1>
+        <h1>{data.profile.name ? data.profile.name + ':' : 'Your'} {year} Business Plan</h1>
         {!committedAt && !readOnly && (
           <div className="banner flex"><span>This plan isn't locked in yet. Lock it in when your goals are set. You can still change it later on purpose.</span><button type="button" className="btn gold" onClick={onCommit}>Lock In My Plan</button></div>
         )}
@@ -305,9 +329,11 @@ export default function PlanSteps(props) {
           <div><span>Transaction goal</span><b>{k.tx || '—'}</b></div>
           <div><span>GCI goal</span><b>{$f(k.plan.gci)}</b></div>
           <div><span>Sales volume goal</span><b>{$f(k.volume)}</b></div>
-          <div><span>Break-even deals</span><b>{k.breakEven || '—'}</b></div>
-          <div><span>Take-home per deal</span><b>{$f(k.blended)}</b></div>
-        </div></div>
+          <div><span>Deals that cover your living costs and business</span><b>{k.breakEven || '—'}</b></div>
+          <div><span>Deals that fund your life by design</span><b style={{ color: 'var(--gold-text)' }}>{k.tx ? lbdDeals(k.tx, k.breakEven) : '—'}</b></div>
+          <div><span>What each closing pays you</span><b>{$f(k.blended)}</b></div>
+        </div>
+        <GciGoes k={k} division={data.profile.division} /></div>
         <div className="sum-sec"><Shared /><h2>Your Activity</h2>
           <Capacity tx={k.tx} std={std} />
           <TakesTable chain={k.chain} std={std} /></div>
@@ -316,7 +342,8 @@ export default function PlanSteps(props) {
           <p className="note">How I'll hold myself accountable</p><p className="quote">{data.acc.self || 'Not answered yet.'}</p>
           <p className="note">How I want my leader to hold me accountable</p><p className="quote">{data.acc.leader || 'Not answered yet.'}</p></div>
         <div className="sum-sec"><Shared /><h2>Your Planned P&amp;L</h2>
-          <div className="tbl-wrap"><table className="narrow"><thead><tr><th>{year}</th><th>Planned</th></tr></thead><tbody><PlanPLRows s={{ plan: k.plan, income: k.income }} /></tbody></table></div></div>
+          <div className="tbl-wrap"><table className="narrow"><thead><tr><th>{year}</th><th>Planned</th></tr></thead><tbody><PlanPLRows s={{ plan: k.plan, income: k.income }} /></tbody></table></div>
+          <CushionNote s={{ plan: k.plan, income: k.income }} /></div>
         {revisions && revisions.length > 0 && <div className="sum-sec"><Shared /><PlanHistory revisions={revisions} committedAt={committedAt} /></div>}
         <div className="sum-sec"><Private /><h2>Your Foundation</h2><div className="kv">
           <div><span>Financial clarity score</span><b>{k.score == null ? '—' : k.score + '%'}</b></div>
@@ -376,11 +403,12 @@ export default function PlanSteps(props) {
         <div className="l-item"><span>Yearly cost of living</span><b>{$f(k.c)}</b></div>
         <div className="l-big sm"><span>Income goal</span><b>{$f(k.income)}</b></div>
         <div className="l-item"><span>Yearly business expenses</span><b>{$f(k.bizYr)}</b></div>
-        <div className="l-item"><span>Take-home per deal</span><b>{$f(k.blended)}</b></div>
-        <div className="l-item"><span>Break-even deals</span><b>{k.breakEven || '—'}</b></div>
+        <div className="l-item"><span>What each closing pays you</span><b>{$f(k.blended)}</b></div>
+        <div className="l-item"><span>Deals that cover your living costs and business</span><b>{k.breakEven || '—'}</b></div>
+        <div className="l-item"><span>Deals that fund your life by design</span><b>{k.tx ? lbdDeals(k.tx, k.breakEven) : '—'}</b></div>
         <div className="l-big"><span>Transaction goal</span><b>{k.tx || '—'}</b></div>
-        <div className="l-item"><span>Appointments set each week</span><b>{k.tx ? U(k.chain.set / 52) : '—'}</b></div>
-        <div className="l-item"><span>Nurtures each week</span><b>{k.tx ? U(k.chain.nurture / 52) : '—'}</b></div>
+        <div className="l-item"><span>Appointments set each week</span><b>{k.tx ? weekAvg(k.chain.set) : '—'}</b></div>
+        <div className="l-item"><span>Nurtures each week</span><b>{k.tx ? weekAvg(k.chain.nurture) : '—'}</b></div>
       </aside>
       {createPortal(
         <div className="mb-mbar"><div><span>Income goal</span><b>{$f(k.income)}</b></div><div style={{ textAlign: 'right' }}><span>Transaction goal</span><b>{k.tx || '—'}</b></div></div>,

@@ -4,8 +4,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/AuthContext'
-import { fubActuals, activityYtd, dealSum, monthActual, U, R, $f, FIRST_PLAN_YEAR } from '../../lib/myBusiness/calc'
-import { fubIdMap, DEAL_FIELDS } from '../../lib/myBusiness/data'
+import { fubActuals, activityYtd, dealSum, monthActual, monthGoal, goalThru, R, $f, FIRST_PLAN_YEAR } from '../../lib/myBusiness/calc'
+import { fubIdMap, DEAL_FIELDS, loadStandard } from '../../lib/myBusiness/data'
 import LeaderCard from './LeaderCard'
 import { MonthSelect, PaceTag, notStarted } from './ui'
 import OneOnOnePanel from '../winTheDay/OneOnOnePanel'
@@ -43,6 +43,12 @@ export default function MyAgents() {
   const openOo = id => { setYearOpen(null); setOoOpen(o => (o === id ? null : id)) }
   const openYear = id => { setOoOpen(null); setYearOpen(o => (o === id ? null : id)) }
   const loadOo = () => ooGet({ action: 'oo_roster' }).then(j => setOoNext(j.next || {})).catch(() => {})
+  // Agentship standard conversion rates for each lane, for the Standard column on the card.
+  const [stdRates, setStdRates] = useState({})
+  useEffect(() => {
+    Promise.all(['collective', 'program'].map(d => loadStandard(d).then(r => [d, r && r.rates]).catch(() => [d, null])))
+      .then(list => setStdRates(Object.fromEntries(list.filter(([, r]) => r))))
+  }, [])
   useEffect(() => { loadOo() }, [])
 
   useEffect(() => {
@@ -81,12 +87,13 @@ export default function MyAgents() {
       if (!g || !g.committed_at) return { p, g, act, noPlan: true, ratio: -1 }
       const s = g.summary, frac = (thru + 1) / 12
       const ytd = activityYtd(s.nurtures || [], act, thru), inc = dealSum(act, s.division, 0, thru)
-      const cT = s.tx * frac, gT = s.gci * frac
+      // Closings goal to date is the same running total the monthly goals add up to.
+      const cT = goalThru(s.tx, thru), gT = s.gci * frac
       const ok = (v, t) => v >= t && t > 0
       return {
         p, g, act, s, ytd, inc, cT, gT,
-        setGoal: U((s.chain.set || 0) / 12), setAct: monthActual('set', thru, s.nurtures || [], act),
-        onAll: ok(ytd.closed, cT) && ok(inc.gci, gT), ratio: cT ? ytd.closed / cT : 0,
+        setGoal: monthGoal(s.chain.set || 0, thru), setAct: monthActual('set', thru, s.nurtures || [], act),
+        onAll: ytd.closed >= cT && s.tx > 0 && ok(inc.gci, gT), ratio: cT ? ytd.closed / cT : 0,
       }
     }).sort((a, b) => a.ratio - b.ratio)
   }, [profiles, idMap, goals, deals, year, thru])
@@ -135,7 +142,7 @@ export default function MyAgents() {
         {current.noPlan ? (
           <p className="lede">No locked-in plan for {year} yet. This is a good one to follow up on after the clinic.</p>
         ) : (
-          <LeaderCard s={{ ...current.s, name: fullName(current.p), division: current.p.division || current.s.division }} act={current.act} year={year} thru={thru} setThru={setThru}
+          <LeaderCard s={{ ...current.s, name: fullName(current.p), division: current.p.division || current.s.division }} act={current.act} year={year} thru={thru} setThru={setThru} stdRates={stdRates[current.p.division || current.s.division]}
             revisions={revs.filter(r => r.user_id === current.p.id && r.plan_year === year)} committedAt={current.g.committed_at}>
             {isAdmin && year < curY && unlocked != null && (
               <div className="banner flex" style={{ marginTop: 16, marginBottom: 0 }}>
@@ -199,7 +206,7 @@ export default function MyAgents() {
               <><td>{laneLabel(r.p.division || r.g?.lane)}</td><td>{r.act.months.slice(0, thru + 1).reduce((s, m) => s + m.closed, 0)} / —</td><td>—</td><td>{r.act.months[thru].set} / —</td><td><span className="tag">No plan yet</span></td></>
             ) : (
               <><td>{laneLabel(r.p.division || r.s.division)}</td>
-                <td>{R(r.ytd.closed)} / {U(r.cT)}</td><td>{$f(r.inc.gci)} / {$f(r.gT)}</td><td>{r.setAct} / {r.setGoal}</td>
+                <td>{R(r.ytd.closed)} / {r.cT}</td><td>{$f(r.inc.gci)} / {$f(r.gT)}</td><td>{r.setAct} / {r.setGoal}</td>
                 <td><PaceTag on={r.onAll} year={year} /></td></>
             )}
             <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => openOo(r.p.id)} /></td>

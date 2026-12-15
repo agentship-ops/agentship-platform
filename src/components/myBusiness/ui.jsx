@@ -56,14 +56,16 @@ export function Seg({ value, onChange, options }) {
   )
 }
 // Before a plan year begins there is nothing to be behind on yet, so the tag
-// says when tracking starts instead of "Behind".
+// says when tracking starts. Once it has started, a miss reads "Catching up" (Melissa, Dec 15, 2026).
+// Pass started={false} for a month that hasn't begun yet in the current year.
 export const notStarted = year => year > new Date().getFullYear()
 export const PaceTag = ({ on, children, year }) => (year && notStarted(year)
   ? <span className="tag">Starts Jan 1</span>
-  : <span className={'tag' + (on ? ' ahead' : '')}>{children ?? (on ? 'On pace' : 'Behind')}</span>)
+  : <span className={'tag' + (on ? ' ahead' : ' catch')}>{children ?? (on ? 'On pace' : 'Catching up')}</span>)
 
 // Line chart (ported from the prototype's lineChart).
-export function LineChart({ labels, series, legend, count }) {
+// note: text shown in a gold pill across the middle when there is nothing to plot yet.
+export function LineChart({ labels, series, legend, count, note }) {
   const W = 640, H = 240, l = 58, r = 16, t = 16, b = 30, n = labels.length
   const vals = series.flatMap(s => s.vals)
   let mn = Math.min(0, ...vals), mx = Math.max(0, ...vals); if (mx === mn) mx = mn + 1
@@ -93,6 +95,12 @@ export function LineChart({ labels, series, legend, count }) {
           </g>
         ))}
         {labels.map((lb, i) => <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--muted)">{lb}</text>)}
+        {note && (
+          <g>
+            <rect x={(l + W - r) / 2 - 130} y={(t + H - b) / 2 - 18} width="260" height="36" rx="18" fill="var(--soft)" stroke="var(--gold)" />
+            <text x={(l + W - r) / 2} y={(t + H - b) / 2 + 5} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--gold-text)">{note}</text>
+          </g>
+        )}
       </svg>
       <div className="legend">
         {legend.map(([name, style]) => <span key={name}><i className={style === 'dash' ? 'dash' : undefined} style={style === 'dash' ? undefined : style} />{name}</span>)}

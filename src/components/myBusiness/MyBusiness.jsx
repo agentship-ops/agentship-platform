@@ -232,7 +232,7 @@ export default function MyBusiness({ initialTab }) {
     ) : (
       <div className="wrap single"><div className="main"><h1>What My Leader Sees</h1>
         <p className="lede">This is exactly what your leader sees when they open your plan. Your financial clarity, net worth, cost of living, life by design, and monthly P&amp;L stay private.</p>
-        <LeaderCard s={summarize(sd)} act={act} revisions={yearRevs} committedAt={committedAt} year={year} thru={mo('leader')} setThru={setMo('leader')} />
+        <LeaderCard s={summarize(sd)} act={act} revisions={yearRevs} committedAt={committedAt} year={year} thru={mo('leader')} setThru={setMo('leader')} stdRates={std.rates} />
       </div></div>
     )
   }

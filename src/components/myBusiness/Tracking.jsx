@@ -1,9 +1,9 @@
 // Goal Tracker, P&L, and Net Worth tabs. These never lock: they are tracking, not goals.
 import {
-  ACT, MONTHS, ROYALTY, R, U, $f, $neg, num, filled, budgetMo, budgetYr,
+  ACT, MONTHS, ROYALTY, R, $f, num, filled, budgetMo, budgetYr, goalThru,
   calc, paceData, plSum, dealCalc, monthActual, nurturesOf, rowVal, nwTot, lastMonth,
 } from '../../lib/myBusiness/calc'
-import { Private, Shared, Money, MonthSelect, PaceTag, LineChart } from './ui'
+import { Private, Shared, Money, MonthSelect, PaceTag, LineChart, notStarted } from './ui'
 
 const NeedPlan = ({ title, text, goTab }) => (
   <div className="wrap single"><div className="main">
@@ -16,8 +16,9 @@ const NeedPlan = ({ title, text, goTab }) => (
 export function GoalTracker({ data, set, act, thru, setThru, year, goTab, readOnly }) {
   const k = calc(data)
   if (!k.tx) return <NeedPlan title="Goal Tracker" text="Finish your plan first. Once you have a transaction goal, this is where you'll track your activity against it." goTab={goTab} />
-  const { ytd, frac } = paceData(data, act, thru)
+  const { ytd } = paceData(data, act, thru)
   const nurtures = nurturesOf(data)
+  const pending = notStarted(year)
   return (
     <div className="wrap single"><div className="main">
       <p className="kicker">Check in every week</p><h1>Are you on pace?</h1>
@@ -29,11 +30,12 @@ export function GoalTracker({ data, set, act, thru, setThru, year, goTab, readOn
         <div className="tbl-wrap"><table>
           <thead><tr><th></th><th>{MONTHS[thru]} actual</th><th>Year to date</th><th>Should be at</th><th>Pace</th></tr></thead>
           <tbody>{ACT.map(([a, l]) => {
-            const target = k.chain[a] * frac, pct = target ? Math.min(100, ytd[a] / target * 100) : 0, ahead = ytd[a] >= target && target > 0
+            // Should be at: the running total the monthly goals add up to, so December lands on the plan.
+            const target = goalThru(k.chain[a], thru), pct = target ? Math.min(100, ytd[a] / target * 100) : 0, ahead = ytd[a] >= target && k.chain[a] > 0
             const cell = <span title={a === 'nurture' ? 'From your MOTIF nurtures' : 'From Follow Up Boss'}>{monthActual(a, thru, nurtures, act)}</span>
             return (
-              <tr key={a}><td>{l}</td><td>{cell}</td><td>{R(ytd[a])}</td><td>{U(target)}</td>
-                <td><div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}><div className="bar"><i style={{ width: pct + '%' }} /></div><PaceTag on={ahead} year={year} /></div></td></tr>
+              <tr key={a}><td>{l}</td><td>{pending ? '—' : cell}</td><td>{pending ? '—' : R(ytd[a])}</td><td>{target}</td>
+                <td><div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>{!pending && <div className="bar"><i style={{ width: pct + '%' }} /></div>}<PaceTag on={ahead} year={year} /></div></td></tr>
             )
           })}</tbody>
         </table></div>
@@ -48,7 +50,8 @@ export function PL({ data, set, update, act, month: m, setMonth, year, goStep, r
   const goalPace = k.income * frac, on = ytd.net >= goalPace && k.income > 0
   const margin = o => (o.gci > 0 ? R(o.net / o.gci * 100) + '%' : '—')
   let cum = 0; const cumVals = [], paceVals = []
-  for (let i = 0; i <= m; i++) { cum += plSum(data, act, i, i).net; cumVals.push(cum); paceVals.push(k.income * (i + 1) / 12) }
+  const pending = notStarted(year)
+  for (let i = 0; i <= m; i++) { cum += plSum(data, act, i, i).net; if (!pending) cumVals.push(cum); paceVals.push(k.income * (i + 1) / 12) }
   const row = (label, a, b, c, cls) => <tr className={cls}><td>{label}</td><td>{a}</td><td>{b}</td><td>{c}</td></tr>
   const M = data.pl.months[m] || {}
   const deals = act.months[m].deals
@@ -66,10 +69,10 @@ export function PL({ data, set, update, act, month: m, setMonth, year, goStep, r
       <div className="kv" style={{ marginBottom: 8 }}>
         <div><span>Net profit year to date</span><b>{$f(ytd.net)}</b></div>
         <div><span>Income goal pace</span><b>{$f(goalPace)}</b></div>
-        <div><span>Status</span><b><PaceTag on={on} year={k.income > 0 ? year : null}>{k.income > 0 ? (on ? 'On pace' : 'Behind') : 'Finish your plan'}</PaceTag></b></div>
+        <div><span>Status</span><b><PaceTag on={on} year={k.income > 0 ? year : null}>{k.income > 0 ? (on ? 'On pace' : 'Catching up') : 'Finish your plan'}</PaceTag></b></div>
         <div><span>Profit margin</span><b>{margin(ytd)}</b></div>
       </div>
-      <LineChart labels={MONTHS.slice(0, m + 1)}
+      <LineChart labels={MONTHS.slice(0, m + 1)} note={pending ? 'First month starts Jan 1' : null}
         series={[{ vals: paceVals, stroke: 'var(--muted)', w: 1.5, dash: true }, { vals: cumVals, stroke: 'var(--gold)', w: 3, dots: true }]}
         legend={[['Net profit, year to date', { background: 'var(--gold)', height: 3 }], ['Pace to your income goal', 'dash']]} />
       <h2>Statement</h2>
@@ -77,14 +80,16 @@ export function PL({ data, set, update, act, month: m, setMonth, year, goStep, r
         <thead><tr><th></th><th>{MONTHS[m]}</th><th>Year to date</th><th>Plan to date</th></tr></thead>
         <tbody>
           {row('Gross commission (GCI)', $f(mo.gci), $f(ytd.gci), $f(p.gci * frac))}
-          {row('Zillow referral fees', $neg(mo.zfee), $neg(ytd.zfee), $neg(p.zfee * frac), 'ind')}
-          {row('Agentship split', $neg(mo.split), $neg(ytd.split), $neg(p.split * frac), 'ind')}
+          <tr className="grp"><td colSpan={4}>Where your GCI goes</td></tr>
+          {row('Zillow referral fees, on deals Zillow brought you', $f(mo.zfee), $f(ytd.zfee), $f(p.zfee * frac), 'ind')}
+          {row('Your Agentship partnership', $f(mo.split), $f(ytd.split), $f(p.split * frac), 'ind')}
           {row('Your commission income', $f(mo.take), $f(ytd.take), $f(p.take * frac), 'key')}
-          {row('KW royalty', $neg(mo.royalty), $neg(ytd.royalty), $neg(ROYALTY * frac), 'ind')}
-          {row('KW cap', $neg(mo.cap), $neg(ytd.cap), $neg(k.cap * frac), 'ind')}
-          {data.bizExp.map(r => <tr key={r.id} className="ind2"><td>{r.l || 'Unnamed expense'}</td><td>{$neg(mo.exp[r.id] || 0)}</td><td>{$neg(ytd.exp[r.id] || 0)}</td><td>{$neg(budgetYr(r) * frac)}</td></tr>)}
-          {row('Total business expenses', $neg(mo.expTotal), $neg(ytd.expTotal), $neg(p.exp * frac), 'ind')}
-          {row('Net profit', $f(mo.net), $f(ytd.net), $f(p.net * frac), 'key big')}
+          <tr className="grp"><td colSpan={4}>Running your business</td></tr>
+          {row('KW royalty', $f(mo.royalty), $f(ytd.royalty), $f(ROYALTY * frac), 'ind')}
+          {row('KW cap', $f(mo.cap), $f(ytd.cap), $f(k.cap * frac), 'ind')}
+          {data.bizExp.map(r => <tr key={r.id} className="ind2"><td>{r.l || 'Unnamed expense'}</td><td>{$f(mo.exp[r.id] || 0)}</td><td>{$f(ytd.exp[r.id] || 0)}</td><td>{$f(budgetYr(r) * frac)}</td></tr>)}
+          {row('Total business expenses', $f(mo.expTotal), $f(ytd.expTotal), $f(p.exp * frac), 'ind')}
+          {row('Your net profit', $f(mo.net), $f(ytd.net), $f(p.net * frac), 'key big')}
           {row('Profit margin (of GCI)', margin(mo), margin(ytd), p.gci > 0 ? R(p.net / p.gci * 100) + '%' : '—')}
         </tbody>
       </table></div>

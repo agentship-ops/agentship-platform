@@ -187,6 +187,17 @@
 .mb .bar i { display: block; height: 100%; background: var(--gold) }
 .mb .tag { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); font-family: var(--sans) }
 .mb .tag.ahead { background: var(--gold); border-color: var(--gold); color: var(--on-gold) }
+.mb .tag.catch { border-color: var(--gold); color: var(--gold-text) }
+.mb .togo { color: var(--gold-text) }
+.mb tr.grp td { font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; padding-top: 14px }
+.mb .gcibar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; margin: 12px 0; background: var(--soft) }
+.mb .gcibar i { display: block; height: 100% }
+.mb .gcirow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px }
+.mb .gcirow div { display: grid }
+.mb .gcirow span { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px }
+.mb .gcirow span i { width: 8px; height: 8px; border-radius: 2px; display: inline-block }
+.mb .gcirow b { font-size: 20px; font-weight: 700 }
+@container (max-width: 560px) { .mb .gcirow { grid-template-columns: 1fr } }
 .mb .banner { background: var(--soft); border-radius: 8px; padding: 12px 16px; font-size: 13px; margin-bottom: 20px }
 .mb .banner.flex { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap }
 
