@@ -40,13 +40,14 @@ export const CLEAR_DAILY = {
   239: 'Winston Handoffs', 240: 'Winston Handoffs', // two lists share this name; the log below shows which one holds people
   180: 'Current Clients', 213: 'At Risk', 181: 'Nurtures W/O Timeframe', 126: 'Missing DTD2 Tags',
 }
-async function onTodaysLists(key) {
+async function onTodaysLists(key, audit) {
   const out = new Set()
   const counts = []
+  let problem = null
   for (const id of Object.keys(CLEAR_DAILY)) {
     let total = null
     for (let offset = 0; offset < 3000; offset += 100) {
-      const p = await fub(key, 'GET', `people?smartListId=${id}&limit=100&offset=${offset}&fields=id`).catch(() => null)
+      const p = await fub(key, 'GET', `people?smartListId=${id}&limit=100&offset=${offset}&fields=id`).catch(e => { problem = e.message; return null })
       if (!p) break
       if (total === null) total = p._metadata && p._metadata.total
       const rows = p.people || []
@@ -55,7 +56,18 @@ async function onTodaysLists(key) {
     }
     counts.push(`${id} ${CLEAR_DAILY[id]}: ${total === null ? 'not visible' : total}`)
   }
-  console.log('signals Clear Daily lists:', counts.join(' | '))
+  console.log('signals Clear Daily lists:', counts.join(' | '), problem ? '| last problem: ' + problem : '')
+  // One-time check for an admin: the size of every smart list, to match the two folders by their counts.
+  if (audit) {
+    const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(() => null)
+    const all = (r && r.smartlists) || []
+    const sizes = []
+    for (const l of all) {
+      const p = await fub(key, 'GET', `people?smartListId=${l.id}&limit=1&fields=id`).catch(e => ({ err: e.message }))
+      sizes.push(`${l.id}=${l.name}: ${p && p._metadata ? p._metadata.total : p && p.err ? 'error' : '?'}`)
+    }
+    for (let i = 0; i < sizes.length; i += 25) console.log('signals list sizes', i + 1, '-', Math.min(i + 25, sizes.length), ':', sizes.slice(i, i + 25).join(' | '))
+  }
   return { ids: out, lists: counts }
 }
 
@@ -132,13 +144,13 @@ function tagOf(p) {
 }
 
 // The card's list for one agent. `handled` = FUB person ids already handled from the card today.
-export async function whoToCall({ key, teamKey, fubUserId, today, handled = new Set() }) {
+export async function whoToCall({ key, teamKey, fubUserId, today, handled = new Set(), audit = false }) {
   const since = new Date(Date.now() - 24 * 36e5).toISOString()
   // Midnight Eastern today, as an instant (EST/EDT handled by trying both offsets).
   const startToday = [`${today}T05:00:00Z`, `${today}T04:00:00Z`].find(t => new Date(t) <= new Date()) || `${today}T05:00:00Z`
 
   const [lists, events, called, fresh] = await Promise.all([
-    onTodaysLists(key),
+    onTodaysLists(key, audit),
     recentEvents(key, since),
     calledToday(teamKey, fubUserId, startToday),
     fub(key, 'GET', `people?assignedUserId=${fubUserId}&sort=-created&limit=50&fields=id,name,created,stage,source,contacted,assignedUserId`).catch(() => null),

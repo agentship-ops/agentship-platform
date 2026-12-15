@@ -116,7 +116,7 @@ export default async function handler(req, res) {
       if (!allowed) return res.status(200).json({ signals: [] })
       const mine = await agentKey(profile)
       if (!mine.key) return res.status(200).json({ signals: [], needsKey: true })
-      const out = await whoToCall({ key: mine.key, teamKey, fubUserId: profile.fub_user_id, today, handled: await handledToday(profile.id, today) })
+      const out = await whoToCall({ key: mine.key, teamKey, fubUserId: profile.fub_user_id, today, handled: await handledToday(profile.id, today), audit: profile.account_type === 'admin' })
       console.log('signals', profile.first_name, 'shown:', out.signals.length)
       return res.status(200).json({ signals: out.signals, lists: out.lists })
     }
