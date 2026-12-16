@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { authHeader, GOLD, s as ui } from './wtdUi'
 
-// Who to call today (Kalie's Main mockup). Up to 5 high-intent people from Follow Up Boss who
+// Call these, on the Command Center (formerly "Who to call today"). Up to 5 high-intent people from Follow Up Boss who
 // aren't already on today's Follow Up or Chaos Control lists. No phone numbers on purpose:
 // every call goes through FUB so it's recorded and transcribed.
 
@@ -34,15 +34,15 @@ export default function WhoToCall({ onNurture, refreshKey }) {
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <div style={{ fontSize: 18, fontWeight: 700 }}>Who to call today</div>
+        <div style={{ fontSize: 18, fontWeight: 700 }}>Call these</div>
         {rows && rows.length > 0 && <div style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>{rows.length} to call</div>}
       </div>
-      <div style={ui.hint}>People who just did something in Follow Up Boss and aren’t on your Follow Up or Chaos Control lists today.</div>
+      <div style={ui.hint}>People Follow Up Boss says deserve a call today, who aren’t already on today’s smart lists.</div>
 
       {rows === null && <div style={ui.hint}>Checking Follow Up Boss…</div>}
       {rows && rows.length === 0 && (
         <div style={{ ...ui.card, alignItems: 'flex-start' }}>
-          <div style={{ fontSize: 14 }}>{needsKey ? 'Your Follow Up Boss key isn’t connected yet. Ask operations@agentship.com to set it up.' : failed ? 'Couldn’t reach Follow Up Boss just now. Try again in a minute.' : 'Nobody new to call right now. Work your smart lists in Follow Up Boss.'}</div>
+          <div style={{ fontSize: 14 }}>{needsKey ? 'Your Follow Up Boss key isn’t connected yet. Ask operations@agentship.com to set it up.' : failed ? 'Couldn’t reach Follow Up Boss just now. Try again in a minute.' : 'You’re all caught up. Work your smart lists in Follow Up Boss.'}</div>
           {failed && <button style={ui.ghostBtnSm} onClick={load}>Try again</button>}
         </div>
       )}
@@ -77,7 +77,6 @@ export default function WhoToCall({ onNurture, refreshKey }) {
           )}
         </div>
       ))}
-      <div style={ui.hint}>No phone numbers here on purpose. Every call goes through Follow Up Boss so it’s recorded and transcribed.</div>
-    </section>
+          </section>
   )
 }

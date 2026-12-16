@@ -5,12 +5,12 @@ import {
   ooGet, ooPost, pill, field, listRow, histRow, printWins, tidyDates,
 } from './ooUi'
 
-// The 1:1 tab in Win the Day: prep for the next 1:1, past 1:1s, the commitment record and My Wins.
+// The 1:1 tab in Coaching: prep for the next 1:1, past 1:1s, the commitment record and My Wins.
 // Leaders and admins can open any agent's tab (look-only) with the Viewing picker.
 
 const PARTS = [['prep', 'Prep'], ['past', 'Past 1:1s'], ['record', 'Commitment record'], ['wins', 'My Wins']]
 
-export default function OneOnOneAgent({ agentId }) {
+export default function OneOnOneAgent({ agentId, hideStatus }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   const [part, setPart] = useState('prep')
@@ -103,11 +103,11 @@ export default function OneOnOneAgent({ agentId }) {
           {data.currentAction ? (
             <>
               <div style={{ fontSize: 14, lineHeight: 1.45 }}>{data.currentAction.text}</div>
-              <div style={ui.hint}>From the {fmtDate(data.currentAction.madeAt, { month: 'short', day: 'numeric' })} 1:1. Also pinned on Command Center.</div>
+              <div style={ui.hint}>From the {fmtDate(data.currentAction.madeAt, { month: 'short', day: 'numeric' })} 1:1.</div>
             </>
           ) : <div style={ui.hint}>Your leader writes one action at each 1:1. It shows here until the next one.</div>}
         </section>
-        <section style={ui.card}>
+        {!hideStatus && <section style={ui.card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <div style={ui.label}>Commitments</div><span style={ui.hint}>Last {data.record.status.weeks} weeks</span>
           </div>
@@ -117,7 +117,7 @@ export default function OneOnOneAgent({ agentId }) {
           </div>
           <div style={ui.hint}>WIG commitments, 1:1 actions and 1:1 prep, together.</div>
           <button style={{ ...ui.ghostBtnSm, alignSelf: 'flex-start' }} onClick={() => setPart('record')}>See the record</button>
-        </section>
+        </section>}
       </div>
     </div>
   )

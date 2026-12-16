@@ -31,8 +31,9 @@ const NAV = [
     defaultOpen: true,
     items: [
       { id: 'mybusiness', label: 'My Business', icon: 'ti-briefcase' },
-      { id: 'command', label: 'Command Center', icon: 'ti-layout-dashboard' },
       { id: 'wtd', label: 'Win the Day', icon: 'ti-calendar-check' },
+      { id: 'command', label: 'Command Center', icon: 'ti-layout-dashboard' },
+      { id: 'coaching', label: 'Coaching', icon: 'ti-users-group' },
       { id: 'atlas', label: 'Atlas', icon: 'ti-robot' },
     ],
   },
@@ -195,7 +196,7 @@ export default function Sidebar({ open, activeView, setActiveView }) {
                     )}
                     {node.items.filter(item => !item.roles || item.roles.includes(accountType)).map(item => {
                       // My Business tabs use ids like "mybusiness:pace", so the nav item stays highlighted.
-                      const active = activeView === item.id || (item.id === 'mybusiness' && activeView.startsWith('mybusiness:')) || (item.id === 'wtd' && activeView.startsWith('wtd:'))
+                      const active = activeView === item.id || (item.id === 'mybusiness' && activeView.startsWith('mybusiness:')) || (item.id === 'coaching' && (activeView.startsWith('coaching:') || activeView.startsWith('wtd:')))
                       const showAgentshipCount =
                         item.id === 'ch-agentship' && agentshipUnread > 0 && activeView !== 'ch-agentship'
                       return (

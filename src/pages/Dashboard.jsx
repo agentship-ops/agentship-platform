@@ -22,6 +22,7 @@ import ScriptsLibrary from '../components/ScriptsLibrary'
 import MyBusiness from '../components/myBusiness/MyBusiness'
 import CommandCenter from '../components/winTheDay/CommandCenter'
 import WinTheDay from '../components/winTheDay/WinTheDay'
+import Coaching from '../components/winTheDay/Coaching'
 import LeaderPortal from '../components/workspaces/LeaderPortal'
 import Headquarters from '../components/workspaces/Headquarters'
 import { workspaceOf, canOpen } from '../lib/workspaces'
@@ -31,8 +32,12 @@ const VIEWS = {
   directory: <Directory />,
   ask: <ComingSoon title="Ask Agentship" icon="ti-sparkles" description="Ask a question and get answers grounded in Kalie's frameworks, coaching, and playbooks." phase="Coming Soon" />,
   wtd: <WinTheDay />,
-  'wtd:wig': <WinTheDay initialTab="wig" />,
-  'wtd:oo': <WinTheDay initialTab="oo" />,
+  // WIG and 1:1 moved to Coaching (Dec 16, 2026). Old wtd:wig / wtd:oo links still land there.
+  coaching: <Coaching />,
+  'coaching:wig': <Coaching initialTab="wig" />,
+  'coaching:oo': <Coaching initialTab="oo" />,
+  'wtd:wig': <Coaching initialTab="wig" />,
+  'wtd:oo': <Coaching initialTab="oo" />,
   atlas: <ComingSoon title="Atlas" icon="ti-robot" description="Your AI teammate. Update leads, log notes, and move deals forward — here or by text from the field." phase="Phase 2" />,
   welcome: <ComingSoon title="Welcome" icon="ti-user-plus" description="Welcome new agents and make posts for the team to see." phase="Phase 2" />,
   updates: <ComingSoon title="Updates" icon="ti-speakerphone" description="Leader announcements and team updates — post-based space." phase="Phase 2" />,
@@ -164,7 +169,7 @@ export default function Dashboard() {
             ) : workspace === 'hq' ? (
               <Headquarters view={activeView} />
             ) : activeView === 'command' ? (
-              <CommandCenter onNavigate={setActiveView} />
+              <CommandCenter />
             ) : activeView === 'messages' ? (
               <Messages onUnreadChange={setDmUnread} />
             ) : SETTINGS_SECTIONS[activeView] ? (

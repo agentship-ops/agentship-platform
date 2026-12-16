@@ -9,17 +9,17 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
 export function printSheet(data) {
   const sh = data.sheet
   const month = fmt(sh.month + '-01', { month: 'long', year: 'numeric' })
-  const weeks = sh.weeks.map(w => `
+  const weeks = sh.weeks.map((w, wi) => `
     <div class="wk">
-      <div class="wkh"><b>${range(w.start, w.end)}</b><span>${w.total >= sh.perWeek ? 'Friday earned' : w.total + ' / ' + sh.perWeek}</span></div>
+      <div class="wkh"><b>Week ${wi + 1}</b><span>${w.total >= sh.perWeek ? 'Friday earned' : w.total + ' / ' + sh.perWeek}</span></div>
       ${DAYS.map((d, di) => `<div class="day"><span>${d}</span><div class="bx">${[0, 1, 2].map(k => {
         const b = w.boxes[di * 3 + k]
         return `<i class="${b ? 'f' : ''}">${b ? esc(b.carried ? 'carried' : (b.name || '').split(' ')[0]) : ''}</i>`
       }).join('')}</div></div>`).join('')}
     </div>`).join('')
-  const appts = sh.weeks.map(w => {
+  const appts = sh.weeks.map((w, wi) => {
     const rows = [...w.appts]; while (rows.length < 4) rows.push(null)
-    return `<div class="wk"><div class="wkh"><b>${range(w.start, w.end)}</b><span>${w.appts.length} set · ${w.appts.filter(a => a.met).length} met</span></div>
+    return `<div class="wk"><div class="wkh"><b>Week ${wi + 1}</b><span>${w.appts.length} set · ${w.appts.filter(a => a.met).length} met</span></div>
       ${rows.map(a => `<div class="ap"><em class="${a ? (a.met ? 'met' : 'set') : ''}"></em><span>${a ? esc(a.name) + (a.side ? ' · ' + a.side : '') : ''}</span></div>`).join('')}</div>`
   }).join('')
   const slots = (list, min) => {

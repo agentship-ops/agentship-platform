@@ -10,7 +10,7 @@ const fmt = (iso, o) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', 
 export const monthLabel = m => fmt(m + '-01', { month: 'long', year: 'numeric' })
 export const range = (a, b) => `${fmt(a, { month: 'short', day: 'numeric' })} – ${fmt(b, a.slice(5, 7) === b.slice(5, 7) ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`
 
-export default function WinTheDaySheet({ agentId }) {
+export default function WinTheDaySheet({ agentId, embedded, refreshKey }) {
   const [month, setMonth] = useState(null)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -29,7 +29,7 @@ export default function WinTheDaySheet({ agentId }) {
       } catch (e) { if (alive) setErr(e.message) }
     })()
     return () => { alive = false }
-  }, [month, agentId])
+  }, [month, agentId, refreshKey])
 
   if (err) return <div style={ui.loading}>{err}</div>
   if (!data) return <div style={ui.loading}>Loading your sheet…</div>
@@ -40,7 +40,7 @@ export default function WinTheDaySheet({ agentId }) {
   const tag = m => m === data.current ? ' · current' : data.saved.includes(m) ? ' · saved' : ''
 
   return (
-    <div style={ui.page}>
+    <div style={embedded ? { ...ui.page, padding: 0, maxWidth: 'none' } : ui.page}>
       <div style={ui.head}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <label style={lbl}>Year
@@ -70,18 +70,18 @@ export default function WinTheDaySheet({ agentId }) {
         <div style={{ background: '#0A0A0A', padding: '18px 24px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={pill}>WIN THE DAY WITH NURTURES</span>
-            <span style={{ fontSize: 13 }}><b style={{ color: GOLD }}>{sh.counted}</b> of {sh.required} this month{sh.carriedOut ? ` · ${sh.carriedOut} carried into next month` : ''}</span>
+            <span style={{ fontSize: 13 }}><b style={{ color: GOLD }}>{sh.counted}</b> of {sh.required} this month{sh.extra ? ` · ${sh.extra} extra` : ''}</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 18 }}>
-            {sh.weeks.map(w => {
+            {sh.weeks.map((w, wi) => {
               const won = w.total >= sh.perWeek
               return (
                 <div key={w.start} style={{ display: 'flex', flexDirection: 'column', gap: 8, borderLeft: '1px solid #333', paddingLeft: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>{range(w.start, w.end)}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600 }}>Week {wi + 1}</span>
                     <span style={{ fontSize: 11, fontWeight: 700, color: won ? GOLD : '#A8A8A8' }}>{won ? 'Friday earned' : `${w.total} / ${sh.perWeek}`}</span>
                   </div>
-                  <div style={{ fontSize: 11, color: '#8A8A8A' }}>{[w.carriedIn ? `${w.carriedIn} carried in` : '', `${w.logged} logged`, w.carriedOut ? `${w.carriedOut} carried forward` : ''].filter(Boolean).join(' · ')}</div>
+                  <div style={{ fontSize: 11, color: '#8A8A8A' }}>{[w.carriedIn ? `${w.carriedIn} carried in` : '', `${w.logged} logged`, w.carriedOut && wi < sh.weeks.length - 1 ? `${w.carriedOut} carried forward` : ''].filter(Boolean).join(' · ')}</div>
                   {DAYS.map((d, di) => (
                     <div key={d} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ fontSize: 11, color: '#A8A8A8' }}>{d}</span>
@@ -107,11 +107,11 @@ export default function WinTheDaySheet({ agentId }) {
         {/* Appointments */}
         <Section title="WIN THE WEEK WITH APPOINTMENTS SET">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 18 }}>
-            {sh.weeks.map(w => {
+            {sh.weeks.map((w, wi) => {
               const rows = [...w.appts]; while (rows.length < 4) rows.push(null)
               return (
                 <div key={w.start} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontSize: 11, color: '#A8A8A8', fontWeight: 600 }}>{range(w.start, w.end)} · {w.appts.length} set · {w.appts.filter(a => a.met).length} met</div>
+                  <div style={{ fontSize: 11, color: '#A8A8A8', fontWeight: 600 }}>Week {wi + 1} · {w.appts.length} set · {w.appts.filter(a => a.met).length} met</div>
                   {rows.map((a, i) => (
                     <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <span style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0, boxSizing: 'border-box', ...(a ? (a.met ? { background: GOLD } : { border: `2px solid ${GOLD}` }) : { border: '1px dashed #555' }) }} />

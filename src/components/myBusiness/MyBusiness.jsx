@@ -1,5 +1,5 @@
 // My Business: yearly business plan, goal tracker, agent P&L, net worth, and
-// what my leader sees. One page, a year dropdown, five tabs. Saves as you type.
+// One page, a year dropdown, four tabs. Saves as you type.
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from '../../lib/AuthContext'
@@ -14,7 +14,8 @@ import { GoalTracker, PL, NetWorth } from './Tracking'
 import LeaderCard from './LeaderCard'
 import './mb.css'
 
-const TABS = [['pace', 'Goal Tracker'], ['pl', 'P&L'], ['nw', 'Net Worth'], ['plan', 'My Plan'], ['leader', 'What My Leader Sees']]
+// What My Leader Sees was removed (Melissa, Dec 16, 2026). Leaders still see the leader card in My Agents.
+const TABS = [['plan', 'My Plan'], ['pace', 'Goal Tracker'], ['pl', 'P&L'], ['nw', 'Net Worth']]
 
 const defaultMonth = (year, now = new Date()) => (year < now.getFullYear() ? 11 : year > now.getFullYear() ? 0 : now.getMonth())
 
@@ -35,7 +36,7 @@ export default function MyBusiness({ initialTab }) {
   const [deals, setDeals] = useState([])
   const [nurt, setNurt] = useState([])
   const [year, setYear] = useState(curY)
-  const [tab, setTab] = useState(initialTab || 'plan')
+  const [tab, setTab] = useState(TABS.some(([id]) => id === initialTab) ? initialTab : 'plan')
   const [months, setMonths] = useState({})         // per-year selected months for each tab
   const [saveState, setSaveState] = useState('')
   const [editOpen, setEditOpen] = useState(false)

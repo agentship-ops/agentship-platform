@@ -12,7 +12,7 @@ const LABELS = [['n', 'Nurtures', 'Nur'], ['set', 'Appts set', 'Set'], ['met', '
 const RESULT = { done: ['Did it', GOLD, '#0A0A0A'], missed: ['Didn’t', '#F08A8A', '#0A0A0A'], cause: ['Didn’t · for cause', '#555', '#FFFFFF'] }
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]) }
 
-export default function WigAgent({ agentId }) {
+export default function WigAgent({ agentId, hideStatus }) {
   const [date, setDate] = useState(null)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -166,12 +166,12 @@ export default function WigAgent({ agentId }) {
         <Legend />
       </section>
 
-      <div style={{ ...ui.card, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      {!hideStatus && <div style={{ ...ui.card, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontSize: 14 }}>
           My commitments: <b style={{ color: GOLD }}>{me.status.decided ? `${me.status.kept} of ${me.status.decided} kept` : 'none answered yet'}</b> · {me.status.label}
         </span>
         <span style={ui.hint}>Last {me.status.weeks} weeks</span>
-      </div>
+      </div>}
     </div>
   )
 }
