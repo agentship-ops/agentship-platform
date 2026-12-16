@@ -101,7 +101,7 @@ export default function PlanSteps(props) {
     return (
       <>
         <p className="kicker">Business Planning Clinic</p>
-        <h1>Design Your Life, Then Build the Business That Pays for It.</h1>
+        <h1>Design your life, then build the business that pays for it.</h1>
         <p className="lede">You'll start with your life, not last year's numbers. By the end you'll know what your business has to earn, how many deals that takes, and what your week has to look like to get there. Keep it open. Check it every week to plan your life and make sure you're on pace.</p>
         <div className="field"><label htmlFor="mb-nm">Your name</label><Text id="mb-nm" value={data.profile.name} onChange={v => set('profile.name', v)} placeholder="First and last name" label="Your name" /></div>
         <div className="field"><label>Which lane of Agentship are you in?</label></div>
