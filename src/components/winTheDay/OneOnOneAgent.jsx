@@ -10,6 +10,8 @@ import {
 
 const PARTS = [['prep', 'Prep'], ['past', 'Past 1:1s'], ['record', 'Commitment record'], ['wins', 'My Wins']]
 
+const clock = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
+
 export default function OneOnOneAgent({ agentId, hideStatus }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -18,12 +20,14 @@ export default function OneOnOneAgent({ agentId, hideStatus }) {
   const [picks, setPicks] = useState([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   async function load() {
     try {
       const j = await ooGet(agentId ? { action: 'oo', agent: agentId } : { action: 'oo' })
       setData(j); setErr('')
-      if (j.next) { setPrep(j.next.prep || {}); setPicks(j.next.picks || []) }
+      const n = j.next || j.draft
+      if (n) { setPrep(n.prep || {}); setPicks(n.picks || []) }
     } catch (e) { setErr(e.message) }
   }
   useEffect(() => { load() }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -32,12 +36,18 @@ export default function OneOnOneAgent({ agentId, hideStatus }) {
   if (!data) return <div style={ui.loading}>Loading the 1:1…</div>
 
   const write = data.canWrite
+  const leaderFirst = ((data.next && data.next.leader) || (data.draft && data.draft.leader) || '').split(' ')[0]
+  async function askForOne() {
+    setAsking(true)
+    try { await ooPost({ action: 'oo_request' }); await load(); flash(`Asked. ${leaderFirst || 'Your leader'} will pick a date, and you’ll be told when it’s set.`) } catch (e) { flash(e.message) }
+    setAsking(false)
+  }
   const you = data.self ? 'your' : `${data.name}’s`
   const flash = t => { setNote(t); setTimeout(() => setNote(''), 3000) }
   async function save(submit) {
     setBusy(true)
     try {
-      await ooPost({ action: 'oo_prep', id: data.next.id, prep, picks, submit })
+      await ooPost({ action: 'oo_prep', id: (data.next || data.draft).id, prep, picks, submit: !!submit && !!data.next })
       if (submit) { await load(); flash('Submitted. Your leader can see it now.') } else flash('Saved')
     } catch (e) { flash(e.message) }
     setBusy(false)
@@ -57,7 +67,7 @@ export default function OneOnOneAgent({ agentId, hideStatus }) {
             <button key={id} role="tab" aria-selected={part === id} onClick={() => setPart(id)}
               style={{ minHeight: 38, padding: '0 14px', borderRadius: 8, cursor: 'pointer', fontFamily: 'Montserrat, sans-serif', fontSize: 12.5, fontWeight: 600,
                 border: `1px solid ${part === id ? GOLD : '#444'}`, background: part === id ? 'rgba(201,168,76,0.08)' : 'transparent', color: part === id ? '#FFFFFF' : '#A8A8A8' }}>
-              {id === 'prep' && data.next ? `Prep for ${fmtDate(data.next.date, { month: 'short', day: 'numeric' })}` : label}
+              {id === 'prep' && data.next ? `Prep for ${fmtDate(data.next.date, { month: 'short', day: 'numeric' })}` : id === 'prep' && data.draft ? 'Prep for my next 1:1' : label}
             </button>
           ))}
         </div>
@@ -89,14 +99,19 @@ export default function OneOnOneAgent({ agentId, hideStatus }) {
           <div style={ui.label}>Next 1:1{data.next?.leader ? ` · set by ${data.next.leader.split(' ')[0]}` : ''}</div>
           {data.next ? (
             <>
-              <div style={{ fontSize: 17, fontWeight: 700 }}>{fmtDate(data.next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · 20 min</div>
+              <div style={{ fontSize: 17, fontWeight: 700 }}>{fmtDate(data.next.date, { weekday: 'short', month: 'short', day: 'numeric' })}{data.next.time ? ` · ${clock(data.next.time)}` : ''} · 20 min</div>
               {data.next.leader && <div style={ui.hint}>With {data.next.leader}</div>}
               <span style={{ ...pill(STATE_COLOR[data.next.state]), alignSelf: 'flex-start' }}>
                 <i className={`ti ${data.next.state === 'ready' ? 'ti-check' : 'ti-clock'}`} aria-hidden="true" />
                 {data.next.state === 'ready' ? `Ready · submitted ${submittedLabel(data.next.submittedAt)}` : `Prep due ${dueLabel(data.next.prepDue)}`}
               </span>
             </>
-          ) : <div style={ui.hint}>{data.self ? 'Your leader hasn’t scheduled your next 1:1 yet.' : `${data.name}’s leader hasn’t scheduled the next 1:1 yet.`}</div>}
+          ) : <>
+            <div style={ui.hint}>{data.self ? 'Your leader hasn’t scheduled your next 1:1 yet.' : `${data.name}’s leader hasn’t scheduled the next 1:1 yet.`}</div>
+            {data.request
+              ? <div style={{ ...ui.hint, color: GOLD }}><i className="ti ti-check" aria-hidden="true" /> {data.self ? 'You asked' : `${data.name} asked`} for a 1:1 on {fmtDate(data.request.requestedAt.slice(0, 10), { month: 'short', day: 'numeric' })}. {leaderFirst || 'Their leader'} gets a notification and picks the date{data.self ? '. You’ll be told when it’s set.' : '.'}</div>
+              : data.self && <button style={{ ...ui.goldBtnSm, alignSelf: 'flex-start' }} disabled={asking} onClick={askForOne}><i className="ti ti-hand-finger" aria-hidden="true" /> Ask for a 1:1</button>}
+          </>}
         </section>
         <section style={ui.card}>
           <div style={ui.label}>{data.self ? 'Your' : `${data.name}’s`} 1:1 action</div>
@@ -124,7 +139,7 @@ export default function OneOnOneAgent({ agentId, hideStatus }) {
 }
 
 function Prep({ data, write, prep, setPrep, picks, setPicks, save, busy, note, you }) {
-  const n = data.next
+  const n = data.next || data.draft
   if (!n) return <div style={ui.dashed}><b>No 1:1 scheduled.</b><div style={ui.hint}>When the leader sets a date, the prep opens here. It’s due at 8:00 PM the night before.</div></div>
 
   // Submitted: show what went to the leader, frozen as it was.
@@ -166,13 +181,22 @@ function Prep({ data, write, prep, setPrep, picks, setPicks, save, busy, note, y
 
   return (
     <>
-      <div>
+      {!n.date && (
+        <div style={{ ...ui.banner, fontSize: 13 }}>
+          <i className="ti ti-calendar-plus" aria-hidden="true" style={{ color: GOLD, fontSize: 20 }} />
+          <div><b>No 1:1 on the calendar yet.</b> Start your prep whenever something worth sharing happens. It saves as you go and goes with your next 1:1 once {n.leader ? n.leader.split(' ')[0] : 'your leader'} schedules it. Nothing is due until then.</div>
+        </div>
+      )}
+      {n.date ? <div>
         <h2 style={{ ...ui.h1, fontSize: 20 }}>Prep for {you} 1:1</h2>
         <div style={ui.sub}>
-          {fmtDate(n.date, { weekday: 'long', month: 'short', day: 'numeric' })}{n.leader ? ` with ${n.leader}` : ''} · 20 minutes. Submit by {dueLabel(n.prepDue)}.
+          {fmtDate(n.date, { weekday: 'long', month: 'short', day: 'numeric' })}{n.time ? ` at ${clock(n.time)}` : ''}{n.leader ? ` with ${n.leader}` : ''} · 20 minutes. Submit by {dueLabel(n.prepDue)}.
           {' '}Not submitted means no meeting, and it counts as a missed commitment.
         </div>
-      </div>
+      </div> : <div>
+        <h2 style={{ ...ui.h1, fontSize: 20 }}>Prep for {you} next 1:1</h2>
+        <div style={ui.sub}>When the date is set, you’ll have until 8:00 PM the night before to look it over and submit.</div>
+      </div>}
 
       <section style={ui.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -235,7 +259,8 @@ function Prep({ data, write, prep, setPrep, picks, setPicks, save, busy, note, y
         </section>
       ))}
 
-      {write && (
+      {write && !n.date && <div style={ui.hint}>Your answers save as you go. Submit opens once your 1:1 is scheduled.</div>}
+      {write && n.date && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <button style={{ ...ui.goldBtn, justifyContent: 'center', minHeight: 50 }} disabled={busy} onClick={() => save(true)}>Submit prep</button>
           <div style={ui.hint}>Your answers save as you go. Once you submit, they lock and your leader sees them.</div>

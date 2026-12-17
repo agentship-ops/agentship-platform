@@ -97,6 +97,7 @@ export default async function handler(req, res) {
             signed_date: dstr(d.customSignedDate),
             under_contract_date: dstr(d.customUnderContractDate),
             closed_date: (d.stageName === 'Closed') ? dstr(d.enteredStageAt) : null,
+            projected_close_date: dstr(d.projectedCloseDate),
             total_commission: totalCommission(d),
             lead_source: known[d.id] != null ? known[d.id] : null,
             is_zillow: known[d.id] != null ? /zillow/i.test(known[d.id]) : false,

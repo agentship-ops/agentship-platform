@@ -18,7 +18,7 @@
 
 import { env, sb, personFromRequest, easternToday } from './_wtd/core.js'
 import { cohortsFor, meetingBoard, nextMeeting, statusOf, commitmentStates } from './_wtd/wig.js'
-import { handleOneOnOne, remindPrep } from './_wtd/oneonone-api.js'
+import { handleOneOnOne, remindPrep, cancelUnprepped } from './_wtd/oneonone-api.js'
 import { handleAdmin } from './_wtd/admin-api.js'
 
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '')
@@ -35,7 +35,8 @@ export default async function handler(req, res) {
     // Scheduled: the hourly 1:1 prep reminder.
     if (action === 'oo_remind') {
       if (!req.headers['x-push-secret'] || req.headers['x-push-secret'] !== process.env.PUSH_HOOK_SECRET) return res.status(401).json({ error: 'Unauthorized' })
-      return res.status(200).json(await remindPrep())
+      const [reminded, called] = await Promise.all([remindPrep(), cancelUnprepped()])
+      return res.status(200).json({ reminded, called })
     }
 
     const profile = await personFromRequest(req)

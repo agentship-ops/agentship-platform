@@ -4,7 +4,11 @@
 //   GET  ?action=oo[&agent=<id>]                 the agent's 1:1 tab (leaders/admins can open any agent's, look-only)
 //   GET  ?action=oo_leader&agent=<id>[&id=<1:1>]  the leader's 1:1 panel for one agent
 //   GET  ?action=oo_roster                        next 1:1 and prep status for everyone the viewer can see (My Agents)
-//   POST { action: 'oo_prep', id, prep, picks, submit }        agent saves or submits their prep (before the deadline)
+//   POST { action: 'oo_prep', id, prep, picks, submit }        agent saves or submits their prep (before the deadline).
+//                                                              id 'draft' = early prep before a 1:1 is scheduled (saves only)
+//   POST { action: 'oo_request' }                              agent asks their leader for a 1:1
+// oo_schedule takes a time too (HH:MM, Eastern). Scheduling, moving and calling off a 1:1 email
+// a calendar invite (or cancellation) to the agent and the leader. See calendar.js.
 //   POST { action: 'oo_schedule', agentId, date, id? }         leader sets (or moves) a 1:1 date
 //   POST { action: 'oo_cancel', id, reason }                   leader calls off a 1:1 (not counted as a miss)
 //   POST { action: 'oo_update', id, action?, leaderNotes?, notesShared? }
@@ -12,8 +16,9 @@
 //   POST { action: 'oo_held', id }                             leader marks the 1:1 held
 // Scheduled (x-push-secret): POST ?action=oo_remind            hourly; at noon Eastern, remind anyone whose prep is due tonight
 
-import webpush from 'web-push'
 import { sb, addDays } from './core.js'
+import { notify } from './notify.js'
+import { buildIcs, sendInvite, timeLabel, dateLabel as dLabel, longDate, whereLabel } from './calendar.js'
 import { standardFor, planFor } from './board.js'
 import { cohortsFor, commitmentStates, statusOf, RISK_WEEKS } from './wig.js'
 import { planFor as planOf } from './board.js'
@@ -56,6 +61,79 @@ async function oneRow(id) {
   if (!o) throw fail(404, '1:1 not found.')
   return o
 }
+// The leaders of the groups an agent is in. If they're in none, the admins who can edit.
+async function leadersOf(agentId) {
+  const mem = await sb(`cohort_members?agent_id=eq.${agentId}&left_at=is.null&select=cohort_id`) || []
+  const groups = mem.length ? await sb(`cohorts?id=in.(${mem.map(m => m.cohort_id).join(',')})&active=eq.true&select=leader_id`) || [] : []
+  const ids = [...new Set(groups.map(g => g.leader_id).filter(Boolean))]
+  if (ids.length) return ids
+  const admins = await sb('profiles?account_type=eq.admin&view_only=eq.false&select=id') || []
+  return admins.map(a => a.id)
+}
+const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+const PREP_KEYS = ['winPersonal', 'winPro', 'grateful', 'challenge', 'overcome', 'support']
+const cleanPrep = p => ({
+  winPersonal: clip(p.winPersonal), winPro: clip(p.winPro), grateful: clip(p.grateful),
+  challenge: clip(p.challenge, 1500), overcome: clip(p.overcome, 1500), support: clip(p.support, 1500),
+})
+
+const OO_MINUTES = 20
+const isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '')
+
+// The calendar invite for one 1:1, to the agent and the leader. method: REQUEST or CANCEL.
+async function ooInvite(o, method, { reason } = {}) {
+  if (!o.meeting_time) return
+  const [agent, leader] = await Promise.all([
+    sb(`profiles?id=eq.${o.agent_id}&select=id,first_name,last_name,email`).then(r => (r || [])[0]),
+    o.leader_id ? sb(`profiles?id=eq.${o.leader_id}&select=id,first_name,last_name,email,zoom_link`).then(r => (r || [])[0]) : null,
+  ])
+  if (!agent) return
+  const time = String(o.meeting_time).slice(0, 5)
+  const lf = leader ? leader.first_name || 'your leader' : 'your leader'
+  const ics = buildIcs({
+    method, uid: `oo-${o.id}@agentship.com`, seq: o.invite_seq || 0, date: o.meeting_date, time, minutes: OO_MINUTES,
+    summary: `1:1: ${fullName(agent)} with ${leader ? fullName(leader) : 'Agentship'}`,
+    description: method === 'CANCEL' ? (reason || 'This 1:1 was called off.') : `Prep is due the night before at 8:00 PM in Agentship > Coaching > 1:1. No prep means no meeting.\n${leader && leader.zoom_link ? 'Join: ' + leader.zoom_link : ''}`,
+    location: leader && leader.zoom_link ? leader.zoom_link : 'Zoom',
+    attendees: [agent, leader].filter(Boolean).map(p => ({ email: p.email, name: fullName(p) })),
+  })
+  const when = `${dLabel(o.meeting_date)} · ${timeLabel(time)} · ${OO_MINUTES} min`
+  const where = whereLabel(leader && leader.zoom_link)
+  if (method === 'CANCEL') {
+    const t = `Your 1:1 on ${dLabel(o.meeting_date)} is off`
+    await sendInvite(agent, { method, ics, subject: t, title: t, intro: reason || `${lf[0].toUpperCase() + lf.slice(1)} called off this 1:1. It’s been taken off your calendar.`, rows: [['Was', when]], ctaLabel: 'Open Coaching' })
+    if (leader) await sendInvite(leader, { method, ics, subject: `1:1 with ${fullName(agent)} is off`, title: `1:1 with ${fullName(agent)} is off`, intro: reason || 'This 1:1 was called off and taken off your calendar.', rows: [['Was', when]], ctaLabel: 'Open the Leader Portal' })
+    return
+  }
+  const due = `${dLabel(addDays(o.meeting_date, -1))} · 8:00 PM`
+  const moved = (o.invite_seq || 0) > 0
+  const t = moved ? `Your 1:1 moved to ${dLabel(o.meeting_date)}` : `Your 1:1 is ${dLabel(o.meeting_date)}`
+  await sendInvite(agent, {
+    method, ics, subject: t, title: t,
+    intro: `${lf[0].toUpperCase() + lf.slice(1)} ${moved ? 'moved' : 'scheduled'} your 1:1 for ${longDate(o.meeting_date)} at ${timeLabel(time)}. Your prep is due ${due.replace(' · ', ' at ')}. Open Coaching, then 1:1, to finish it. No prep means no meeting, and it counts as a missed commitment.`,
+    rows: [['When', when], ['Where', where], ['Prep due', due]], ctaLabel: 'Open my 1:1 prep',
+  })
+  if (leader) await sendInvite(leader, {
+    method, ics, subject: `1:1 with ${fullName(agent)}: ${dLabel(o.meeting_date)}`, title: `1:1 with ${fullName(agent)}`,
+    intro: `It’s on your calendar once you tap Yes. ${agent.first_name || 'They'}’ll get a reminder to submit prep by 8:00 PM the night before.`,
+    rows: [['When', when], ['Where', where]], ctaLabel: 'Open the Leader Portal',
+  })
+}
+
+// Tell the agent in the platform (bell + phone) that their 1:1 is on the calendar or moved.
+// The email with the calendar invite comes from ooInvite.
+async function tellScheduled(agentId, leader, date, time, moved, now) {
+  const dueTonight = addDays(date, -1) === now.slice(0, 10)
+  const when = `${dayLabel(date)}${time ? ' at ' + timeLabel(time) : ''}`
+  const due = `${dayLabel(addDays(date, -1))} at 8:00 PM`
+  const who = leader.first_name || 'Your leader'
+  await notify([agentId], {
+    actor: leader,
+    bell: { type: moved ? 'oo_moved' : 'oo_scheduled', preview: `${when} · prep due ${dueTonight ? 'tonight at 8:00 PM' : due}` },
+    push: { title: moved ? '1:1 moved' : '1:1 scheduled', body: `${who} ${moved ? 'moved' : 'set'} your 1:1 for ${when}. Prep due ${dueTonight ? 'tonight at 8:00 PM' : due}.` },
+  })
+}
+
 async function patch(id, fields) {
   await sb(`one_on_ones?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...fields, updated_at: new Date().toISOString() }) })
 }
@@ -86,7 +164,7 @@ async function record(agent, today, now, sinceDate) {
 }
 
 const view = (o, now) => ({
-  id: o.id, date: o.meeting_date, state: stateOf(o, now), stateLabel: STATE_LABEL[stateOf(o, now)], prepDue: prepDue(o.meeting_date),
+  id: o.id, date: o.meeting_date, time: o.meeting_time ? String(o.meeting_time).slice(0, 5) : null, state: stateOf(o, now), stateLabel: STATE_LABEL[stateOf(o, now)], prepDue: prepDue(o.meeting_date),
   prep: o.prep || {}, picks: o.picks || [], snapshot: o.snapshot || null, submittedAt: o.submitted_at,
   action: o.action || '', actionResult: o.action_result || null, heldAt: o.held_at, cancelReason: o.cancel_reason || '',
 })
@@ -108,16 +186,25 @@ export async function handleOneOnOne(action, req, profile, today) {
     const leaders = leaderIds.length ? await sb(`profiles?id=in.(${leaderIds.join(',')})&select=id,first_name,last_name`) || [] : []
     const leaderName = id => { const l = leaders.find(x => x.id === id); return l ? fullName(l) : '' }
     const lastHeld = rows.find(o => o.status === 'held' && o.action)
+    // Early prep and Ask for a 1:1 (Dec 16, 2026): only when nothing is on the calendar.
+    const [draftRows, reqRows, groupLeaders] = upcoming ? [[], [], []] : await Promise.all([
+      sb(`oo_drafts?agent_id=eq.${agentId}&select=prep,picks,updated_at`),
+      sb(`oo_requests?agent_id=eq.${agentId}&resolved_at=is.null&select=requested_at&order=requested_at.desc&limit=1`),
+      leadersOf(agentId).then(ids => ids.length ? sb(`profiles?id=in.(${ids.join(',')})&select=first_name,last_name`) : []),
+    ])
     const [facts, rec, wins] = await Promise.all([
-      upcoming && !upcoming.submitted_at ? prepFacts(agent, today) : null,
+      (upcoming && !upcoming.submitted_at) || (!upcoming && self) ? prepFacts(agent, today) : null,
       record(agent, today, now),
       winsFor(agentId, Number(today.slice(0, 4))),
     ])
+    const draftRow = (draftRows || [])[0]
     return {
       self, name: agent.first_name || '', today, now,
       next: upcoming ? { ...view(upcoming, now), leader: leaderName(upcoming.leader_id) } : null,
+      draft: upcoming ? null : { id: 'draft', date: null, prep: draftRow?.prep || {}, picks: draftRow?.picks || [], updatedAt: draftRow?.updated_at || null, leader: (groupLeaders || []).map(fullName)[0] || '' },
+      request: upcoming || !(reqRows || []).length ? null : { requestedAt: reqRows[0].requested_at },
       facts,
-      canWrite: self && !!upcoming && stateOf(upcoming, now) === 'not_yet',
+      canWrite: self && (upcoming ? stateOf(upcoming, now) === 'not_yet' : true),
       currentAction: lastHeld && !lastHeld.action_result ? { text: lastHeld.action, madeAt: lastHeld.meeting_date } : null,
       record: rec,
       // Past 1:1s. Leader notes only show when the leader shared them.
@@ -223,10 +310,12 @@ export async function handleOneOnOne(action, req, profile, today) {
       const name = fullName(p)
       const add = (level, kind, text, open) => out.push({ agentId: p.id, agent: name, level, kind, text, open })
       if (!p.fub_user_id) add(2, 'fub', 'Not linked to Follow Up Boss, so there are no numbers for them anywhere.', null)
-      const [rec, ph, plan, std, upcoming] = await Promise.all([
+      const [rec, ph, plan, std, upcoming, asked] = await Promise.all([
         record(p, today, now), phaseInfo(p.id, today), planOf(p.id, year), standardFor(p.division, today),
         sb(`one_on_ones?agent_id=eq.${p.id}&meeting_date=gte.${today}&meeting_date=lte.${soon}&select=id,meeting_date,status,cancel_reason,submitted_at&order=meeting_date.asc`),
+        sb(`oo_requests?agent_id=eq.${p.id}&resolved_at=is.null&select=requested_at&order=requested_at.desc&limit=1`),
       ])
+      if ((asked || []).length) add(2, 'request', `Asked for a 1:1 on ${asked[0].requested_at.slice(0, 10)}. Pick a date and they’ll be told right away.`, 'oo')
       if (rec.status.level === 'risk') add(3, 'status', `At risk of a PIP: ${rec.status.misses} missed commitments in the last 6 weeks.`, 'year')
       else if (rec.status.level === 'watch') add(2, 'status', `Watch: ${rec.status.misses} missed commitments in the last 6 weeks.`, 'year')
       const recent = addDays(today, -14)
@@ -238,7 +327,7 @@ export async function handleOneOnOne(action, req, profile, today) {
       const capAt = Number(std.capacity_flag_closings) || 36
       if (plan && Number(plan.tx) >= capAt) add(1, 'capacity', `Plan is ${plan.tx} closings. Talk about leverage at the next 1:1.`, 'oo')
       const next = (upcoming || []).find(o => ['ready', 'not_yet'].includes(stateOf(o, now)))
-      if (!next) add(1, 'schedule', 'No 1:1 scheduled in the next 2 weeks.', 'oo')
+      if (!next && !(asked || []).length) add(1, 'schedule', 'No 1:1 scheduled in the next 2 weeks.', 'oo')
       else if (stateOf(next, now) === 'not_yet' && next.meeting_date <= addDays(today, 1)) add(1, 'prepdue', `1:1 on ${next.meeting_date} and prep isn’t in yet. Due 8:00 PM the night before.`, 'oo')
     }))
     out.sort((a, b) => b.level - a.level || a.agent.localeCompare(b.agent))
@@ -318,15 +407,47 @@ export async function handleOneOnOne(action, req, profile, today) {
   }
 
   // ---------- Agent: save or submit prep ----------
+  if (action === 'oo_prep' && b.id === 'draft') {
+    // Early prep: saves as they go, nothing to submit until a date is set.
+    const facts = await prepFacts(await agentRow(profile.id), today)
+    const allowed = { next: new Set(facts.nextOptions.map(d => String(d.dealId))), uc30: new Set(facts.ucOptions.map(d => String(d.dealId))) }
+    const picks = (Array.isArray(b.picks) ? b.picks : []).filter(x => allowed[x.kind] && allowed[x.kind].has(String(x.dealId))).slice(0, 12).map(x => {
+      const d = (x.kind === 'next' ? facts.nextOptions : facts.ucOptions).find(y => String(y.dealId) === String(x.dealId))
+      return { kind: x.kind, dealId: d.dealId, name: d.name, side: d.side, source: d.source, rating: x.kind === 'next' && ['A', 'B'].includes(x.rating) ? x.rating : null }
+    })
+    await sb('oo_drafts?on_conflict=agent_id', {
+      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ agent_id: profile.id, prep: cleanPrep(b.prep || {}), picks, updated_at: new Date().toISOString() }),
+    })
+    return { saved: true, submitted: false }
+  }
+
+  if (action === 'oo_request') {
+    const open = await sb(`oo_requests?agent_id=eq.${profile.id}&resolved_at=is.null&select=id`) || []
+    if (open.length) return { saved: true, already: true }
+    const up = await sb(`one_on_ones?agent_id=eq.${profile.id}&meeting_date=gte.${today}&status=eq.scheduled&select=id`) || []
+    if (up.length) throw fail(409, 'You already have a 1:1 on the calendar.')
+    await sb('oo_requests', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ agent_id: profile.id }) })
+    const who = fullName(profile) || 'An agent'
+    await notify(await leadersOf(profile.id), {
+      actor: profile,
+      bell: { type: 'oo_request', preview: 'Pick a date in Leader Portal > Alerts' },
+      email: {
+        subject: `${who} asked for a 1:1`,
+        title: `${who} asked for a 1:1`,
+        intro: `${profile.first_name || who} would like a 1:1 with you. Open the Leader Portal, go to Alerts, and click Schedule a 1:1 to pick the date. They'll be told as soon as it's set.`,
+        ctaLabel: 'Schedule the 1:1',
+      },
+      push: { title: '1:1 requested', body: `${who} asked for a 1:1. Pick a date in Leader Portal > Alerts.` },
+    })
+    return { saved: true }
+  }
+
   if (action === 'oo_prep') {
     const o = await oneRow(b.id)
     if (o.agent_id !== profile.id) throw fail(403, 'Only the agent can fill in their prep.')
     if (stateOf(o, now) !== 'not_yet') throw fail(409, o.submitted_at ? 'Your prep is already submitted.' : 'The prep deadline has passed.')
-    const p = b.prep || {}
-    const prep = {
-      winPersonal: clip(p.winPersonal), winPro: clip(p.winPro), grateful: clip(p.grateful),
-      challenge: clip(p.challenge, 1500), overcome: clip(p.overcome, 1500), support: clip(p.support, 1500),
-    }
+    const prep = cleanPrep(b.prep || {})
     // Picks must be the agent's own deals from the lists they were offered.
     const facts = await prepFacts(await agentRow(profile.id), today)
     const allowed = { next: new Set(facts.nextOptions.map(d => String(d.dealId))), uc30: new Set(facts.ucOptions.map(d => String(d.dealId))) }
@@ -337,7 +458,7 @@ export async function handleOneOnOne(action, req, profile, today) {
     })
     const fields = { prep, picks }
     if (b.submit) {
-      const missing = ['winPersonal', 'winPro', 'grateful', 'challenge', 'overcome', 'support'].filter(k => !prep[k])
+      const missing = PREP_KEYS.filter(k => !prep[k])
       if (missing.length) throw fail(400, 'Answer every question before you submit.')
       if (picks.filter(x => x.kind === 'next').length < Math.min(4, facts.nextOptions.length)) throw fail(400, 'Pick your next 4 clients before you submit.')
       fields.submitted_at = new Date().toISOString()
@@ -355,16 +476,34 @@ export async function handleOneOnOne(action, req, profile, today) {
       const o = await oneRow(b.id)
       if (!(await canLead(profile, o.agent_id))) throw fail(403, 'Only the agent’s leader can do that.')
       if (o.status === 'held') throw fail(409, 'That 1:1 was already held.')
-      await patch(o.id, { meeting_date: b.date, status: 'scheduled', cancel_reason: null, reminded_at: null })
+      const time = isTime(b.time) ? b.time : (o.meeting_time ? String(o.meeting_time).slice(0, 5) : null)
+      if (!time) throw fail(400, 'Pick a time.')
+      const dueTonight = addDays(b.date, -1) === today && now.slice(11, 13) >= '12'
+      const seq = (o.invite_seq || 0) + 1
+      await patch(o.id, { meeting_date: b.date, meeting_time: time, status: 'scheduled', cancel_reason: null, cancel_sent_at: null, invite_seq: seq, reminded_at: dueTonight ? new Date().toISOString() : null })
+      await tellScheduled(o.agent_id, profile, b.date, time, true, now)
+      await ooInvite({ ...o, meeting_date: b.date, meeting_time: time, invite_seq: seq }, 'REQUEST')
       return { saved: true }
     }
     if (!b.agentId || !(await canLead(profile, b.agentId))) throw fail(403, 'Only the agent’s leader can do that.')
     const clash = await sb(`one_on_ones?agent_id=eq.${b.agentId}&meeting_date=eq.${b.date}&select=id`) || []
     if (clash.length) throw fail(409, 'There’s already a 1:1 on that date.')
-    await sb('one_on_ones', {
-      method: 'POST', headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ agent_id: b.agentId, leader_id: profile.id, meeting_date: b.date, created_by: profile.id }),
-    })
+    if (!isTime(b.time)) throw fail(400, 'Pick a time.')
+    // Early prep the agent already started comes along with the new 1:1.
+    const [draft] = await sb(`oo_drafts?agent_id=eq.${b.agentId}&select=prep,picks`) || []
+    const dueTonight = addDays(b.date, -1) === today && now.slice(11, 13) >= '12'
+    const [made] = await sb('one_on_ones', {
+      method: 'POST', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        agent_id: b.agentId, leader_id: profile.id, meeting_date: b.date, meeting_time: b.time, created_by: profile.id,
+        ...(draft ? { prep: draft.prep || {}, picks: draft.picks || [] } : {}),
+        ...(dueTonight ? { reminded_at: new Date().toISOString() } : {}),
+      }),
+    }) || []
+    if (draft) await sb(`oo_drafts?agent_id=eq.${b.agentId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+    await sb(`oo_requests?agent_id=eq.${b.agentId}&resolved_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ resolved_at: new Date().toISOString() }) })
+    await tellScheduled(b.agentId, profile, b.date, b.time, false, now)
+    if (made) await ooInvite(made, 'REQUEST')
     return { saved: true }
   }
 
@@ -373,7 +512,8 @@ export async function handleOneOnOne(action, req, profile, today) {
 
   if (action === 'oo_cancel') {
     if (o.status === 'held') throw fail(409, 'That 1:1 was already held.')
-    await patch(o.id, { status: 'cancelled', cancel_reason: clip(b.reason, 200) || 'Called off by leader' })
+    await patch(o.id, { status: 'cancelled', cancel_reason: clip(b.reason, 200) || 'Called off by leader', invite_seq: (o.invite_seq || 0) + 1 })
+    await ooInvite({ ...o, invite_seq: (o.invite_seq || 0) + 1 }, 'CANCEL', { reason: b.reason ? `This 1:1 was called off: ${clip(b.reason, 200)}` : null })
     return { saved: true }
   }
   if (action === 'oo_update') {
@@ -400,24 +540,41 @@ export async function handleOneOnOne(action, req, profile, today) {
 }
 
 // Hourly. At noon Eastern, remind anyone whose prep is due tonight and isn't in yet.
+// 8:00 PM Eastern or later: a 1:1 tomorrow with no prep is off, so take it off both calendars.
+export async function cancelUnprepped() {
+  const now = easternNow()
+  if (now.slice(11, 13) < '20') return { skipped: 'Before 8:00 PM Eastern.' }
+  const tomorrow = addDays(now.slice(0, 10), 1)
+  const rows = await sb(`one_on_ones?meeting_date=eq.${tomorrow}&status=eq.scheduled&submitted_at=is.null&cancel_sent_at=is.null&meeting_time=not.is.null&select=*`) || []
+  for (const o of rows) {
+    const seq = (o.invite_seq || 0) + 1
+    await patch(o.id, { cancel_sent_at: new Date().toISOString(), invite_seq: seq })
+    await ooInvite({ ...o, invite_seq: seq }, 'CANCEL', { reason: 'Prep wasn’t submitted by 8:00 PM, so tomorrow’s 1:1 is off and it’s been taken off your calendar. It counts as a missed commitment.' })
+  }
+  return { cancelled: rows.length }
+}
+
 export async function remindPrep() {
   const now = easternNow()
   if (now.slice(11, 13) !== '12') return { skipped: 'Not noon Eastern.' }
   const tomorrow = addDays(now.slice(0, 10), 1)
   const rows = await sb(`one_on_ones?meeting_date=eq.${tomorrow}&status=eq.scheduled&submitted_at=is.null&reminded_at=is.null&select=id,agent_id`) || []
   if (!rows.length) return { sent: 0 }
-  const prefs = await sb('notification_prefs?select=user_id,win_the_day') || []
-  const off = new Set(prefs.filter(p => p.win_the_day === false).map(p => p.user_id))
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT, process.env.VITE_VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY)
   let sent = 0
   for (const r of rows) {
-    if (!off.has(r.agent_id)) {
-      const subs = await sb(`push_subscriptions?user_id=eq.${r.agent_id}&select=endpoint,p256dh,auth`) || []
-      const body = JSON.stringify({ title: '1:1 prep due tonight', body: 'Submit your prep by 8:00 PM or tomorrow’s 1:1 is cancelled.', url: '/dashboard' })
-      for (const s of subs) {
-        try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body); sent++ } catch (e) { /* stale subscription */ }
-      }
-    }
+    // Bell, email and phone (Dec 16, 2026). notify() skips anyone with Win the Day notifications off.
+    const out = await notify([r.agent_id], {
+      actor: null,
+      bell: { type: 'oo_prep_due', preview: `1:1 ${dayLabel(tomorrow)} · prep due tonight at 8:00 PM` },
+      email: {
+        subject: 'Your 1:1 prep is due tonight',
+        title: 'Your 1:1 prep is due tonight',
+        intro: `Your 1:1 is ${dayLabel(tomorrow)}. Submit your prep by 8:00 PM tonight, or the 1:1 is cancelled and counts as a missed commitment. Open Coaching, then 1:1.`,
+        ctaLabel: 'Finish my prep',
+      },
+      push: { title: '1:1 prep due tonight', body: 'Submit your prep by 8:00 PM or tomorrow’s 1:1 is cancelled.' },
+    })
+    sent += out.told
     await patch(r.id, { reminded_at: new Date().toISOString() })
   }
   return { sent }

@@ -12,8 +12,12 @@
 // No phone numbers or emails ever leave this file.
 
 import { fub, sb, addDays } from './core.js'
+import { dueFromNote, quote } from './notedue.js'
 
 export const MAX = 5
+const NOTE_LOOKBACK_DAYS = 180 // how far back to read the agent's call notes
+const NOTE_WINDOW_DAYS = 7     // a note stays on the card for a week after it comes due
+const MISSED_LOOKBACK_DAYS = 4 // compare today's lists with the last saved day within this many days
 const EVENT_TYPES = ['Inquiry', 'Property Inquiry', 'Seller Inquiry', 'General Inquiry', 'Saved Property', 'Viewed Property', 'Registration', 'Viewed Page', 'Saved Search']
 const NEW_LEAD_DAYS = 3
 const QUIET_DAYS = 180
@@ -96,7 +100,54 @@ async function calledToday(teamKey, fubUserId, sinceIso) {
   return ids
 }
 
+// The agent's own calls over the last 6 months (with or without a note), newest first.
+async function agentCalls(teamKey, fubUserId, sinceIso) {
+  const out = []
+  let path = `calls?limit=100&createdAfter=${encodeURIComponent(sinceIso)}`
+  for (let page = 0; page < 15 && path; page++) {
+    const r = await fub(teamKey, 'GET', path).catch(() => null)
+    const rows = (r && r.calls) || []
+    rows.forEach(c => { if (String(c.userId) === String(fubUserId) && c.personId) out.push(c) })
+    const next = r && r._metadata && r._metadata.next
+    path = rows.length === 100 && next ? `calls?limit=100&createdAfter=${encodeURIComponent(sinceIso)}&next=${encodeURIComponent(next)}` : null
+  }
+  return out
+}
+
+// "Your note says it's time": the newest call note per person whose timing came due in the
+// last week, with no call to them since that note.
+function notesDue(calls, today) {
+  const latest = new Map() // personId -> newest call
+  calls.forEach(c => { const k = String(c.personId); if (!latest.has(k) || latest.get(k).created < c.created) latest.set(k, c) })
+  const out = []
+  for (const [k, c] of latest) {
+    if (!c.note || !String(c.note).trim()) continue
+    const due = dueFromNote(c.note, c.created.slice(0, 10))
+    if (due && due <= today && due >= addDays(today, -NOTE_WINDOW_DAYS)) out.push({ id: k, note: c.note, noteDate: c.created.slice(0, 10), due })
+  }
+  return out
+}
+
+const shortDay = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const weekday = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+
+// Save today's Clear Daily list, once a day, and return the last saved day before today.
+async function listMemory(agentId, today, ids) {
+  if (!agentId) return null
+  const since = addDays(today, -MISSED_LOOKBACK_DAYS)
+  const rows = await sb(`wtd_list_snapshots?agent_id=eq.${agentId}&day=gte.${since}&select=day,person_ids&order=day.desc`).catch(() => null) || []
+  if (!rows.some(r => r.day === today)) {
+    await sb('wtd_list_snapshots?on_conflict=agent_id,day', {
+      method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      body: JSON.stringify({ agent_id: agentId, day: today, person_ids: [...ids].map(Number) }),
+    }).catch(e => console.log('signals: could not save today\'s lists:', e.message))
+  }
+  return rows.find(r => r.day < today) || null
+}
+
 function describe(p) {
+  if (p.kind === 'note') return `Your note from ${shortDay(p.noteDate)}: “${quote(p.note)}”`
+  if (p.kind === 'missed') return `Was on your ${p.list || 'Clear Daily'} list ${p.lastDay === addDays(p.today, -1) ? 'yesterday' : 'on ' + weekday(p.lastDay)} and still hasn’t had a touch.`
   const bits = []
   const ev = p.events
   const inquiry = ev.find(e => /inquiry/i.test(e.type))
@@ -123,6 +174,8 @@ function describe(p) {
 }
 
 function score(p) {
+  if (p.kind === 'note') return 250
+  if (p.kind === 'missed') return 120
   const ev = p.events
   let s = 0
   if (ev.some(e => /inquiry/i.test(e.type))) s += 400
@@ -137,6 +190,8 @@ function score(p) {
   return s
 }
 function tagOf(p) {
+  if (p.kind === 'note') return 'Your note says it’s time'
+  if (p.kind === 'missed') return p.lastDay === addDays(p.today, -1) ? 'Missed yesterday' : `Missed ${weekday(p.lastDay)}`
   if (p.events.some(e => /inquiry/i.test(e.type))) return 'Asked a question'
   if (p.newLead) return 'New lead'
   if (p.backInMarket) return 'Back in market'
@@ -144,17 +199,20 @@ function tagOf(p) {
 }
 
 // The card's list for one agent. `handled` = FUB person ids already handled from the card today.
-export async function whoToCall({ key, teamKey, fubUserId, today, handled = new Set(), audit = false }) {
+export async function whoToCall({ key, teamKey, fubUserId, agentId, today, handled = new Set(), audit = false }) {
   const since = new Date(Date.now() - 24 * 36e5).toISOString()
   // Midnight Eastern today, as an instant (EST/EDT handled by trying both offsets).
   const startToday = [`${today}T05:00:00Z`, `${today}T04:00:00Z`].find(t => new Date(t) <= new Date()) || `${today}T05:00:00Z`
 
-  const [lists, events, called, fresh] = await Promise.all([
+  const noteSince = new Date(Date.now() - NOTE_LOOKBACK_DAYS * 864e5).toISOString()
+  const [lists, events, called, fresh, myCalls] = await Promise.all([
     onTodaysLists(key, audit),
     recentEvents(key, since),
     calledToday(teamKey, fubUserId, startToday),
     fub(key, 'GET', `people?assignedUserId=${fubUserId}&sort=-created&limit=50&fields=id,name,created,stage,source,contacted,assignedUserId`).catch(() => null),
+    agentCalls(teamKey, fubUserId, noteSince),
   ])
+  const prevDay = await listMemory(agentId, today, lists.ids)
 
   const people = new Map()
   const add = (id, extra) => {
@@ -172,6 +230,14 @@ export async function whoToCall({ key, teamKey, fubUserId, today, handled = new 
   // Drop anyone already covered, then fill in who they are and whose they are.
   const skip = id => lists.ids.has(id) || called.has(id) || handled.has(id)
   for (const id of [...people.keys()]) if (skip(id)) people.delete(id)
+  // Your note says it's time (not if they're already on today's lists or were called today).
+  notesDue(myCalls, today).forEach(n => { if (!skip(n.id) && !people.has(n.id)) add(n.id, { kind: 'note', note: n.note, noteDate: n.noteDate, due: n.due }) })
+  // Missed: on the last saved day's Clear Daily lists and still on today's, so nobody got to them.
+  if (prevDay) {
+    const before = new Set((prevDay.person_ids || []).map(String))
+    ;[...lists.ids].filter(id => before.has(id) && !called.has(id) && !handled.has(id) && !people.has(id))
+      .slice(0, 15).forEach(id => add(id, { kind: 'missed', lastDay: prevDay.day, today }))
+  }
   const unknown = [...people.values()].filter(p => !p.name).map(p => p.id)
   for (let i = 0; i < unknown.length; i += 50) {
     const r = await fub(key, 'GET', `people?id=${unknown.slice(i, i + 50).join(',')}&limit=50&fields=id,name,created,stage,source,assignedUserId`).catch(() => null)
@@ -185,6 +251,7 @@ export async function whoToCall({ key, teamKey, fubUserId, today, handled = new 
 
   // Last call and "back in market" for the short list only.
   await Promise.all(ranked.map(async p => {
+    if (p.kind) return // notes and missed people don't need the activity lookups
     const c = await fub(key, 'GET', `calls?personId=${p.id}&limit=25`).catch(() => null)
     const calls = ((c && c.calls) || []).map(x => x.created).filter(Boolean).sort()
     p.lastCall = calls.length ? calls[calls.length - 1] : null
@@ -200,7 +267,7 @@ export async function whoToCall({ key, teamKey, fubUserId, today, handled = new 
 
   return {
     lists: lists.lists,
-    signals: ranked.map(p => ({ personId: p.id, name: p.name, tag: tagOf(p), why: describe(p), at: (p.events[0] && p.events[0].created) || p.created })),
+    signals: ranked.map(p => ({ personId: p.id, name: p.name, tag: tagOf(p), kind: p.kind || 'active', why: describe(p), at: (p.events[0] && p.events[0].created) || p.created })),
   }
 }
 
@@ -208,4 +275,12 @@ export async function whoToCall({ key, teamKey, fubUserId, today, handled = new 
 export async function handledToday(agentId, today) {
   const rows = await sb(`call_signal_log?agent_id=eq.${agentId}&day=eq.${today}&select=fub_person_id`) || []
   return new Set(rows.map(r => String(r.fub_person_id)))
+}
+
+// Scheduled each weekday morning: save every linked agent's Clear Daily lists, so tomorrow's
+// "Missed yesterday" works even if they never opened the Command Center today.
+export async function snapshotLists(agentId, key, today) {
+  const lists = await onTodaysLists(key, false)
+  await listMemory(agentId, today, lists.ids)
+  return lists.ids.size
 }

@@ -1,4 +1,4 @@
-export default function ComingSoon({ title, icon, description, phase = 'Phase 2' }) {
+export default function ComingSoon({ title, icon, description, phase = 'Coming soon' }) {
   return (
     <div style={styles.wrap}>
       <i className={`ti ${icon}`} aria-hidden="true" style={styles.icon} />

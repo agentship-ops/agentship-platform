@@ -6,10 +6,26 @@ import { standardFor, nurtureRows } from './board.js'
 // Every month is four weeks (Melissa, Dec 16, 2026). Dates don't matter: days 1 to 7 are
 // Week 1, 8 to 14 Week 2, 15 to 21 Week 3, and 22 to the end of the month Week 4, so the
 // goal is 4 x the weekly standard (60) every month and vacations work themselves out.
-// A week's extra nurtures carry into the next week of the same month. The month counts every
-// nurture up to the goal, and anything past it shows as extra.
+// A week's extra nurtures carry into the next week. The month counts every nurture up to the
+// goal, whichever week it landed in, and anything past the goal carries into Week 1 of the next
+// month (Melissa, Dec 17, 2026). Carrying starts with January 2027; December 2026 was practice.
 const WEEKS = 4
 const weekOf = date => Math.min(WEEKS - 1, Math.floor((Number(date.slice(8, 10)) - 1) / 7))
+
+const CARRY_FROM = '2027-01' // first month whose extras roll forward
+const nextMonth = m => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}` }
+
+// Nurtures carried into this month: every month since CARRY_FROM adds what it logged plus what
+// it was handed, and passes on anything past the goal.
+async function carriedIn(agentId, month, goal) {
+  if (month <= CARRY_FROM) return 0
+  const rows = await sb(`nurtures?agent_id=eq.${agentId}&nurture_date=gte.${CARRY_FROM}-01&nurture_date=lt.${month}-01&select=nurture_date`) || []
+  const per = {}
+  rows.forEach(r => { const k = r.nurture_date.slice(0, 7); per[k] = (per[k] || 0) + 1 })
+  let carry = 0
+  for (let m = CARRY_FROM; m < month; m = nextMonth(m)) carry = Math.max(0, (per[m] || 0) + carry - goal)
+  return carry
+}
 
 const sideOf = s => (s ? (/sell|list/i.test(s) ? 'Seller' : 'Buyer') : '')
 
@@ -23,7 +39,8 @@ export async function buildSheet(profile, month, today) {
   const person = d => ({ name: d.client_name || 'Client', side: sideOf(d.side), source: d.lead_source || '' })
   const inMonth = (d, f) => d[f] && d[f] >= m0 && d[f] <= m1
 
-  let carry = 0
+  const fromLastMonth = await carriedIn(profile.id, month, perWeek * WEEKS)
+  let carry = fromLastMonth
   const weekRows = Array.from({ length: WEEKS }, (_, i) => {
     const start = addDays(m0, i * 7), end = i === WEEKS - 1 ? m1 : addDays(m0, i * 7 + 6)
     const mine = rows.filter(r => weekOf(r.nurture_date) === i)
@@ -42,9 +59,11 @@ export async function buildSheet(profile, month, today) {
     month, perWeek, weeksPerMonth: WEEKS,
     required: perWeek * WEEKS,
     logged: rows.length,
-    // The month counts every nurture up to the goal, whichever week it landed in.
-    counted: Math.min(perWeek * WEEKS, rows.length),
-    extra: Math.max(0, rows.length - perWeek * WEEKS),
+    carriedIn: fromLastMonth,
+    // The month counts every nurture up to the goal, whichever week it landed in, plus any
+    // carried in from last month. Anything past the goal carries into next month.
+    counted: Math.min(perWeek * WEEKS, rows.length + fromLastMonth),
+    carriedOut: Math.max(0, rows.length + fromLastMonth - perWeek * WEEKS),
     weeks: weekRows,
     taken: deals.filter(d => inMonth(d, 'signed_date')).map(d => ({ ...person(d), date: d.signed_date })),
     uc: deals.filter(d => inMonth(d, 'under_contract_date')).map(d => ({ ...person(d), date: d.under_contract_date })),

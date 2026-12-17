@@ -14,6 +14,8 @@ import {
 const RESULTS = [['done', 'Did it'], ['missed', 'Didn’t'], ['cause', 'Didn’t · for cause']]
 const ROS = [['Open: the agent reads question 1', '3 min'], ['Last 1:1 action: did it or didn’t?', '2 min'], ['Diagnose: questions 4 to 6 against the funnel', '12 min'], ['One action, written down', '3 min']]
 
+const clock = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
+
 export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
   const [id, setId] = useState(null)
   const [d, setD] = useState(null)
@@ -22,6 +24,7 @@ export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
   const [action, setAction] = useState('')
   const [notes, setNotes] = useState('')
   const [nextDate, setNextDate] = useState('')
+  const [nextTime, setNextTime] = useState('')
 
   async function load(which = id) {
     try {
@@ -49,7 +52,7 @@ export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div>
           <div style={ui.label}>1:1 · 20 minutes</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{d.agent.name}{c ? ` · ${fmtDate(c.date)}` : ''}</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{d.agent.name}{c ? ` · ${fmtDate(c.date)}${c.time ? ' · ' + clock(c.time) : ''}` : ''}</div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {c && (
@@ -189,11 +192,12 @@ export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
             <section style={ui.card}>
               <div style={ui.label}>{c && c.state === 'not_yet' ? 'Move this 1:1, or schedule another' : 'Schedule the next 1:1'}</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input type="date" value={nextDate} min={d.today} onChange={e => setNextDate(e.target.value)} style={{ ...field, flex: 1, minWidth: 150, colorScheme: 'dark' }} />
-                <button style={ui.ghostBtnSm} disabled={!nextDate} onClick={() => { act({ action: 'oo_schedule', agentId, date: nextDate }, 'Scheduled'); setNextDate('') }}>Schedule</button>
-                {c && c.state === 'not_yet' && <button style={ui.ghostBtnSm} disabled={!nextDate} onClick={() => { act({ action: 'oo_schedule', id: c.id, date: nextDate }, 'Moved'); setNextDate('') }}>Move this one</button>}
+                <input type="date" value={nextDate} min={d.today} onChange={e => setNextDate(e.target.value)} aria-label="Date" style={{ ...field, flex: 1, minWidth: 150, colorScheme: 'dark' }} />
+                <input type="time" value={nextTime} onChange={e => setNextTime(e.target.value)} aria-label="Time" style={{ ...field, width: 130, colorScheme: 'dark' }} />
+                <button style={ui.ghostBtnSm} disabled={!nextDate || !nextTime} onClick={() => { act({ action: 'oo_schedule', agentId, date: nextDate, time: nextTime }, 'Scheduled. Calendar invites sent.'); setNextDate(''); setNextTime('') }}>Schedule</button>
+                {c && c.state === 'not_yet' && <button style={ui.ghostBtnSm} disabled={!nextDate || !nextTime} onClick={() => { act({ action: 'oo_schedule', id: c.id, date: nextDate, time: nextTime }, 'Moved. Calendar invites updated.'); setNextDate(''); setNextTime('') }}>Move this one</button>}
               </div>
-              <div style={ui.hint}>Twice a month, 20 minutes. Prep is due 8:00 PM the night before{nextDate ? ` (${dueLabel(`${new Date(new Date(nextDate + 'T12:00:00Z').getTime() - 86400000).toISOString().slice(0, 10)}T20:00`)})` : ''}.</div>
+              <div style={ui.hint}>Twice a month, 20 minutes, Eastern time. You and {first} each get a calendar invite. Prep is due 8:00 PM the night before{nextDate ? ` (${dueLabel(`${new Date(new Date(nextDate + 'T12:00:00Z').getTime() - 86400000).toISOString().slice(0, 10)}T20:00`)})` : ''}.</div>
               {c && c.state === 'not_yet' && (
                 <button style={{ ...ui.ghostBtnSm, alignSelf: 'flex-start' }}
                   onClick={() => { const why = window.prompt('Calling off this 1:1. It won’t count as a miss. Reason (optional):'); if (why !== null) act({ action: 'oo_cancel', id: c.id, reason: why }, 'Called off') }}>

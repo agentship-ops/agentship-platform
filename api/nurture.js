@@ -11,6 +11,9 @@
 // Scheduled (x-push-secret header):
 //   POST ?action=freeze                on the 1st, save last month's sheet for every agent
 //   POST ?action=remind                Thursday 5 PM, push a reminder to anyone short of 15
+//   POST ?action=snapshot              weekday mornings, save each agent's Clear Daily lists (for "Missed yesterday")
+//   GET  ?action=loop                  Close the Loop: quick fixes found in Follow Up Boss
+//   POST { action: 'loop_fix', ... }   fix one (moves a lead's stage after an appointment)
 //
 // Writing to FUB: the agent's own key (Vercel FUB_KEY_FIRSTLAST) once FUB confirms it's theirs,
 // otherwise the team key with "Nurture logged by <Agent>" on the note's first line.
@@ -24,7 +27,8 @@ import {
 import { board } from './_wtd/board.js'
 import { buildSheet, savedMonths, frozenSheet, freezeLastMonth } from './_wtd/sheet.js'
 import { currentCommitment } from './_wtd/wig.js'
-import { whoToCall, handledToday } from './_wtd/signals.js'
+import { whoToCall, handledToday, snapshotLists } from './_wtd/signals.js'
+import { closeTheLoop, fixStage } from './_wtd/loop.js'
 
 const FIRST_MONTH = '2026-12' // MOTIF nurtures started here; earlier months have no nurture data.
 
@@ -38,10 +42,20 @@ export default async function handler(req, res) {
     const settings = await settingsRow()
 
     // Scheduled jobs.
-    if (action === 'freeze' || action === 'remind') {
+    if (action === 'freeze' || action === 'remind' || action === 'snapshot') {
       if (!req.headers['x-push-secret'] || req.headers['x-push-secret'] !== process.env.PUSH_HOOK_SECRET) return res.status(401).json({ error: 'Unauthorized' })
       if (action === 'freeze') {
         return res.status(200).json(await freezeLastMonth(today))
+      }
+      if (action === 'snapshot') {
+        const people = await sb('profiles?fub_user_id=not.is.null&select=id,first_name,last_name,fub_user_id') || []
+        let saved = 0
+        for (const p of people) {
+          const mine = await agentKey(p)
+          if (!mine.key) continue
+          try { await snapshotLists(p.id, mine.key, today); saved++ } catch (e) { console.log('snapshot failed for', p.first_name, e.message) }
+        }
+        return res.status(200).json({ saved })
       }
       return res.status(200).json(await remind(today, settings))
     }
@@ -116,9 +130,21 @@ export default async function handler(req, res) {
       if (!allowed) return res.status(200).json({ signals: [] })
       const mine = await agentKey(profile)
       if (!mine.key) return res.status(200).json({ signals: [], needsKey: true })
-      const out = await whoToCall({ key: mine.key, teamKey, fubUserId: profile.fub_user_id, today, handled: await handledToday(profile.id, today), audit: profile.account_type === 'admin' })
+      const out = await whoToCall({ key: mine.key, teamKey, fubUserId: profile.fub_user_id, agentId: profile.id, today, handled: await handledToday(profile.id, today), audit: profile.account_type === 'admin' })
       console.log('signals', profile.first_name, 'shown:', out.signals.length)
       return res.status(200).json({ signals: out.signals, lists: out.lists })
+    }
+
+    if (action === 'loop') {
+      if (!allowed) return res.status(200).json({ items: [] })
+      const mine = await agentKey(profile)
+      return res.status(200).json(await closeTheLoop({ profile, key: mine.key || teamKey, today }))
+    }
+
+    if (action === 'loop_fix' && req.method === 'POST') {
+      if (!allowed) return res.status(403).json({ error: 'Not turned on for you yet.' })
+      const mine = await agentKey(profile)
+      return res.status(200).json(await fixStage({ profile, key: mine.key || teamKey, mineOk: !!mine.key, body: req.body || {} }))
     }
 
     if (action === 'signal_outcome' && req.method === 'POST') {

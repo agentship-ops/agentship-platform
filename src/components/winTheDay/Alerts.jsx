@@ -8,7 +8,7 @@ import AgentYear from './AgentYear'
 // Nothing is stored: each alert comes from the live data and goes away once it's handled.
 
 const LEVEL = { 3: ['Urgent', '#F08A8A'], 2: ['Needs you', GOLD], 1: ['Heads up', '#A8A8A8'] }
-const ICON = { status: 'ti-alert-octagon', prep: 'ti-clipboard-x', unmarked: 'ti-help-circle', phase: 'ti-stairs-up', capacity: 'ti-alert-triangle', schedule: 'ti-calendar-plus', prepdue: 'ti-clock', fub: 'ti-plug-off' }
+const ICON = { status: 'ti-alert-octagon', prep: 'ti-clipboard-x', unmarked: 'ti-help-circle', phase: 'ti-stairs-up', capacity: 'ti-alert-triangle', schedule: 'ti-calendar-plus', prepdue: 'ti-clock', fub: 'ti-plug-off', request: 'ti-hand-finger' }
 
 export default function Alerts() {
   const [d, setD] = useState(null)
@@ -40,7 +40,7 @@ export default function Alerts() {
               </div>
               {a.open && (
                 <button style={ui.ghostBtnSm} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : { agentId: a.agentId, view: a.open, key })}>
-                  {isOpen ? 'Close' : a.open === 'year' ? 'Open Agent Year' : 'Open 1:1'}
+                  {isOpen ? 'Close' : a.open === 'year' ? 'Open Agent Year' : a.kind === 'request' || a.kind === 'schedule' ? 'Schedule a 1:1' : 'Open 1:1'}
                 </button>
               )}
             </section>

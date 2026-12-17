@@ -92,6 +92,8 @@ function timeAgo(iso) {
   return `${days}d ago`
 }
 
+const OO_TYPES = new Set(['oo_scheduled', 'oo_moved', 'oo_request', 'oo_prep_due'])
+
 export default function TopBar({ onToggleSidebar, onNavigate, dmUnread = 0, activeView }) {
   const { profile, signOut } = useAuth()
 
@@ -202,6 +204,9 @@ export default function TopBar({ onToggleSidebar, onNavigate, dmUnread = 0, acti
       if (onNavigate) onNavigate('events')
       return
     }
+    // 1:1 alerts (Dec 16, 2026): requests go to the leader's Alerts, the rest to the agent's 1:1.
+    if (n.type === 'oo_request') { if (onNavigate) onNavigate('leader:alerts'); return }
+    if (OO_TYPES.has(n.type)) { if (onNavigate) onNavigate('coaching:oo'); return }
     const view = CHANNEL_TO_VIEW[n.channel] || 'ch-agentship'
     if (onNavigate) onNavigate(view)
   }
@@ -260,8 +265,16 @@ export default function TopBar({ onToggleSidebar, onNavigate, dmUnread = 0, acti
                   {notifications.map(n => (
                     <button key={n.id} style={styles.notifItem} onClick={() => openNotification(n)}>
                       <span style={styles.notifLine}>
-                        {n.type !== 'event_soon' && <strong style={{ color: '#fff', fontWeight: 600 }}>{actorName(n)}</strong>}
-                        {n.type === 'event_soon'
+                        {n.type !== 'event_soon' && n.type !== 'oo_prep_due' && <strong style={{ color: '#fff', fontWeight: 600 }}>{actorName(n)}</strong>}
+                        {n.type === 'oo_prep_due'
+                          ? <><strong style={{ color: '#fff', fontWeight: 600 }}>1:1 prep due tonight</strong> <span>{n.preview}</span></>
+                          : n.type === 'oo_scheduled'
+                          ? <> scheduled your 1:1 <span>{n.preview}</span></>
+                          : n.type === 'oo_moved'
+                          ? <> moved your 1:1 <span>{n.preview}</span></>
+                          : n.type === 'oo_request'
+                          ? <> asked for a 1:1 <span>{n.preview}</span></>
+                          : n.type === 'event_soon'
                           ? <><strong style={{ color: '#fff', fontWeight: 600 }}>Starting soon</strong> <span>{n.preview}</span></>
                           : n.type === 'reaction'
                           ? <> reacted <span>{n.preview}</span></>
@@ -282,7 +295,9 @@ export default function TopBar({ onToggleSidebar, onNavigate, dmUnread = 0, acti
                           : <> replied to you</>}
                       </span>
                       <span style={styles.notifSub}>
-                        {(n.type === 'event_new' || n.type === 'event_change' || n.type === 'event_soon')
+                        {OO_TYPES.has(n.type)
+                          ? 'Coaching'
+                          : (n.type === 'event_new' || n.type === 'event_change' || n.type === 'event_soon')
                           ? 'Events'
                           : isDmNotif(n) ? 'Direct message' : (CHANNEL_LABEL[n.channel] || '# Agentship')} · {timeAgo(n.created_at)}
                       </span>

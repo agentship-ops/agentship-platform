@@ -7,6 +7,7 @@ import { ooGet, ooPost, field, fmtDate } from '../winTheDay/ooUi'
 // members get a "left" date, and a new standard starts on a date you pick.
 
 const DAY = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+const TIME = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 const STEPS = [['nurture', 'Nurtures to appointments set'], ['set', 'Appointments set to gone on'], ['met', 'Gone on to clients taken'], ['clients', 'Taken to under contract'], ['uc', 'Under contract to closed']]
 const NUMS = [
   ['nurturesPerWeek', 'Nurtures a week'], ['apptsSetPerWeek', 'Appointments set a week'], ['apptsHeldPerWeek', 'Appointments gone on a week'],
@@ -22,7 +23,13 @@ export default function StandardsAdmin() {
   if (err) return <div style={ui.loading}>{err}</div>
   if (!d) return <div style={ui.loading}>Loading Standards & Groups…</div>
   const flash = t => { setNote(t); setTimeout(() => setNote(''), 3500) }
-  const act = async (body, msg) => { try { await ooPost(body); flash(msg); await load() } catch (e) { flash(e.message) } }
+  const act = async (body, msg) => {
+    try {
+      const r = await ooPost(body)
+      flash(r && r.invited != null ? `${msg} Calendar invites sent to ${r.invited} ${r.invited === 1 ? 'person' : 'people'} and the leader.` : msg)
+      await load()
+    } catch (e) { flash(e.message) }
+  }
 
   return (
     <div style={{ ...ui.page, maxWidth: 1100 }}>
@@ -48,10 +55,15 @@ function Group({ g, d, act }) {
   const fresh = !g
   const [open, setOpen] = useState(false)
   const [f, setF] = useState(() => g
-    ? { name: g.name, division: g.division, leaderId: g.leaderId || '', startDate: g.startDate, cadenceWeeks: g.cadenceWeeks, active: g.active }
-    : { name: '', division: 'program', leaderId: '', startDate: d.today, cadenceWeeks: 1, active: true })
+    ? { name: g.name, division: g.division, leaderId: g.leaderId || '', startDate: g.startDate, cadenceWeeks: g.cadenceWeeks, active: g.active, wigTime: g.wigTime || '', wigMinutes: g.wigMinutes || 30, leaderZoom: g.leaderZoom || '' }
+    : { name: '', division: 'program', leaderId: '', startDate: d.today, cadenceWeeks: 1, active: true, wigTime: '', wigMinutes: 30, leaderZoom: '' })
   const [addId, setAddId] = useState('')
-  const set = k => e => setF(x => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
+  const set = k => e => setF(x => {
+    const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value
+    // Switching leader brings up that leader's Zoom link.
+    if (k === 'leaderId') { const l = d.leaders.find(y => y.id === v); return { ...x, leaderId: v, leaderZoom: l ? l.zoom || '' : '' } }
+    return { ...x, [k]: v }
+  })
   const edit = d.canEdit
   const inNow = g ? g.members.filter(m => !m.left) : []
   const past = g ? g.members.filter(m => m.left) : []
@@ -63,7 +75,7 @@ function Group({ g, d, act }) {
     <section style={{ ...ui.card, opacity: g && !g.active ? 0.7 : 1 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 17, fontWeight: 700 }}>{fresh ? 'New WIG group' : g.name}{g && !g.active ? ' · turned off' : ''}</div>
-        {g && <div style={ui.hint}>{g.cadenceWeeks === 1 ? 'Every' : 'Every other'} {DAY(g.startDate)} · {inNow.length} of 12 seats · {g.leader ? `Led by ${g.leader}` : 'No leader yet'}</div>}
+        {g && <div style={ui.hint}>{g.cadenceWeeks === 1 ? 'Every' : 'Every other'} {DAY(g.startDate)}{g.wigTime ? ` at ${TIME(g.wigTime)}` : ''} · {inNow.length} of 12 seats · {g.leader ? `Led by ${g.leader}` : 'No leader yet'}</div>}
       </div>
       <fieldset disabled={!edit} style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
         <L t="Name"><input value={f.name} onChange={set('name')} style={field} placeholder="Program WIG" /></L>
@@ -71,13 +83,17 @@ function Group({ g, d, act }) {
         <L t="Leader"><select value={f.leaderId} onChange={set('leaderId')} style={field}><option value="">No leader yet</option>{d.leaders.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></L>
         <L t={`First meeting (${f.startDate ? DAY(f.startDate) + 's' : 'pick a date'})`}><input type="date" value={f.startDate} onChange={set('startDate')} style={{ ...field, colorScheme: 'dark' }} /></L>
         <L t="How often"><select value={f.cadenceWeeks} onChange={set('cadenceWeeks')} style={field}><option value={1}>Every week</option><option value={2}>Every other week</option></select></L>
+        <L t="Time (Eastern)"><input type="time" value={f.wigTime} onChange={set('wigTime')} style={{ ...field, colorScheme: 'dark' }} /></L>
+        <L t="Length"><select value={f.wigMinutes} onChange={set('wigMinutes')} style={field}>{[15, 20, 30, 45, 60, 90].map(m => <option key={m} value={m}>{m} minutes</option>)}</select></L>
+        <L t="Leader’s Zoom link"><input value={f.leaderZoom} onChange={set('leaderZoom')} disabled={!f.leaderId} style={field} placeholder={f.leaderId ? 'https://zoom.us/j/…' : 'Pick a leader first'} /></L>
         {g && <L t="On"><label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, fontSize: 13 }}><input type="checkbox" checked={f.active} onChange={set('active')} style={{ width: 18, height: 18, accentColor: GOLD }} /> Group is meeting</label></L>}
       </fieldset>
       {g && f.startDate !== g.startDate && <div style={{ ...ui.hint, color: GOLD }}>Changing the first meeting moves every meeting date for this group, and which meeting each past commitment belongs to.</div>}
       <div style={ui.hint}>Only accounts with leader access show up as leaders. Liz will appear here once her leader access is turned on.</div>
+      <div style={ui.hint}>Saving a new time, length, leader or Zoom link sends everyone in the group an updated calendar invite. The leader’s Zoom link is also used for their 1:1s.</div>
       {edit && (
         <div style={{ display: 'flex', gap: 8 }}>
-          <button style={ui.goldBtn} onClick={() => act({ action: 'admin_group', id: g?.id, ...f, cadenceWeeks: Number(f.cadenceWeeks) }, fresh ? 'Group added.' : 'Group saved.')}>{fresh ? 'Add group' : 'Save group'}</button>
+          <button style={ui.goldBtn} onClick={() => act({ action: 'admin_group', id: g?.id, ...f, cadenceWeeks: Number(f.cadenceWeeks), wigMinutes: Number(f.wigMinutes) }, fresh ? 'Group added.' : 'Group saved.')}>{fresh ? 'Add group' : 'Save group'}</button>
           {fresh && <button style={ui.ghostBtnSm} onClick={() => setOpen(false)}>Cancel</button>}
         </div>
       )}

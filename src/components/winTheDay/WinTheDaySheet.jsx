@@ -70,7 +70,7 @@ export default function WinTheDaySheet({ agentId, embedded, refreshKey }) {
         <div style={{ background: '#0A0A0A', padding: '18px 24px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={pill}>WIN THE DAY WITH NURTURES</span>
-            <span style={{ fontSize: 13 }}><b style={{ color: GOLD }}>{sh.counted}</b> of {sh.required} this month{sh.extra ? ` · ${sh.extra} extra` : ''}</span>
+            <span style={{ fontSize: 13 }}><b style={{ color: GOLD }}>{sh.counted}</b> of {sh.required} this month{sh.carriedOut ? ` · ${sh.carriedOut} carried into next month` : ''}{sh.carriedIn ? ` · ${sh.carriedIn} carried in from last month` : ''}</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 18 }}>
             {sh.weeks.map((w, wi) => {
