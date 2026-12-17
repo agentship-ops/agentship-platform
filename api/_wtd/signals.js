@@ -35,16 +35,17 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const money = n => (n ? '$' + (n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'K') : '')
 
 // Everyone on today's "Follow Up | Clear Daily" and "Chaos Control | Clear Daily" lists.
-// FUB's API gives no folder names and repeats list names across folders, so the lists are
-// named here by their FUB number, matched to Melissa's screenshot of the two folders (Dec 10, 2026).
-// Pond lists are left out on purpose.
+// FUB's API gives no folder names and repeats list names across folders, so the lists are named
+// here by their FUB number, matched by size to Melissa's screenshot of the two folders (Dec 15, 2026).
+// Pond lists are left out on purpose. If a list is deleted and rebuilt in FUB, its number changes: update it here.
 export const CLEAR_DAILY = {
-  196: 'Hand Raisers', 197: 'Recently Active', 198: 'New Leads', 199: 'Watch Leads',
-  200: 'Weekly Nurtures', 201: 'Bi-Weekly Nurtures', 202: 'Monthly Nurtures', 203: 'Quarterly Nurtures',
-  239: 'Winston Handoffs', 240: 'Winston Handoffs', // two lists share this name; the log below shows which one holds people
+  // Follow Up | Clear Daily
+  191: 'Recently Active', 196: 'Hand Raisers', 240: 'Winston Handoffs', 183: 'New Leads', 184: 'Watch Leads',
+  185: 'Weekly Nurtures', 186: 'Bi-Weekly Nurtures', 187: 'Monthly Nurtures', 188: 'Quarterly Nurtures',
+  // Chaos Control | Clear Daily
   180: 'Current Clients', 213: 'At Risk', 181: 'Nurtures W/O Timeframe', 126: 'Missing DTD2 Tags',
 }
-async function onTodaysLists(key, audit) {
+async function onTodaysLists(key) {
   const out = new Set()
   const counts = []
   let problem = null
@@ -61,17 +62,6 @@ async function onTodaysLists(key, audit) {
     counts.push(`${id} ${CLEAR_DAILY[id]}: ${total === null ? 'not visible' : total}`)
   }
   console.log('signals Clear Daily lists:', counts.join(' | '), problem ? '| last problem: ' + problem : '')
-  // One-time check for an admin: the size of every smart list, to match the two folders by their counts.
-  if (audit) {
-    const r = await fub(key, 'GET', 'smartLists?all=true&limit=100').catch(() => null)
-    const all = (r && r.smartlists) || []
-    const sizes = []
-    for (const l of all) {
-      const p = await fub(key, 'GET', `people?smartListId=${l.id}&limit=1&fields=id`).catch(e => ({ err: e.message }))
-      sizes.push(`${l.id}=${l.name}: ${p && p._metadata ? p._metadata.total : p && p.err ? 'error' : '?'}`)
-    }
-    for (let i = 0; i < sizes.length; i += 25) console.log('signals list sizes', i + 1, '-', Math.min(i + 25, sizes.length), ':', sizes.slice(i, i + 25).join(' | '))
-  }
   return { ids: out, lists: counts }
 }
 
@@ -199,14 +189,14 @@ function tagOf(p) {
 }
 
 // The card's list for one agent. `handled` = FUB person ids already handled from the card today.
-export async function whoToCall({ key, teamKey, fubUserId, agentId, today, handled = new Set(), audit = false }) {
+export async function whoToCall({ key, teamKey, fubUserId, agentId, today, handled = new Set() }) {
   const since = new Date(Date.now() - 24 * 36e5).toISOString()
   // Midnight Eastern today, as an instant (EST/EDT handled by trying both offsets).
   const startToday = [`${today}T05:00:00Z`, `${today}T04:00:00Z`].find(t => new Date(t) <= new Date()) || `${today}T05:00:00Z`
 
   const noteSince = new Date(Date.now() - NOTE_LOOKBACK_DAYS * 864e5).toISOString()
   const [lists, events, called, fresh, myCalls] = await Promise.all([
-    onTodaysLists(key, audit),
+    onTodaysLists(key),
     recentEvents(key, since),
     calledToday(teamKey, fubUserId, startToday),
     fub(key, 'GET', `people?assignedUserId=${fubUserId}&sort=-created&limit=50&fields=id,name,created,stage,source,contacted,assignedUserId`).catch(() => null),
