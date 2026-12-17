@@ -76,6 +76,7 @@ const NAV = [
     icon: 'ti-folder',
     defaultOpen: false,
     items: [
+      { id: 'res-mc', label: 'Market Center Leadership', icon: 'ti-building' },
       { id: 'res-vendors', label: 'Preferred Vendors', icon: 'ti-users' },
       { id: 'res-audible', label: 'Audible', icon: 'ti-headphones' },
       { id: 'res-winday', label: 'Win the Day Sheets', icon: 'ti-sun' },
