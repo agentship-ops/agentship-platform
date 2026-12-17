@@ -18,6 +18,7 @@ import WelcomeSplash from '../components/WelcomeSplash'
 import ResourceWinTheDay from '../components/ResourceWinTheDay'
 import ResourceAudible from '../components/ResourceAudible'
 import ResourceVendors from '../components/ResourceVendors'
+import ResourceMarketCenter from '../components/ResourceMarketCenter'
 import ScriptsLibrary from '../components/ScriptsLibrary'
 import MyBusiness from '../components/myBusiness/MyBusiness'
 import CommandCenter from '../components/winTheDay/CommandCenter'
@@ -48,6 +49,7 @@ const VIEWS = {
   'ch-agentship': <Channels />,
   'ch-westcobb': <ComingSoon title="# West Cobb" icon="ti-message-circle" description="Channel for the West Cobb market. Coming soon." />,
   mastery: <TrainingDetail slug="mastery" />,
+  'res-mc': <ResourceMarketCenter />,
   'res-vendors': <ResourceVendors />,
   'res-audible': <ResourceAudible />,
   'res-winday': <ResourceWinTheDay />,
