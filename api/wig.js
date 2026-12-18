@@ -5,21 +5,24 @@
 //   GET  ?action=agent[&date=YYYY-MM-DD][&agent=<id>]     the agent's WIG view: their numbers, commitments, the room
 //                                                         (leaders and admins can open any agent's view with &agent)
 //   GET  ?action=people                                   leaders and admins: everyone they can view, by group
+//   GET  ?action=stats&cohort=<id>[&date=YYYY-MM-DD]      leaders and admins: year-to-date Leaderboard and Conversion Metrics
 //   POST { action: 'save', cohortId, agentId, meetingDate, win?, lesson?, commitment? }
 //   POST { action: 'mark', cohortId, agentId, meetingDate, result }    result: done | missed | cause | null
-//   POST { action: 'start' | 'cancel' | 'restore', cohortId, meetingDate, reason? }
+//   POST { action: 'start' | 'end' | 'cancel' | 'restore', cohortId, meetingDate, reason? }
 //   1:1s: every action starting with "oo" (see api/_wtd/oneonone-api.js)
 //   Standards & Groups: every action starting with "admin" (see api/_wtd/admin-api.js)
 //
 // Who can do what:
 //   Leaders see and run the groups they lead; admins see every group. View-only accounts can look, not change.
-//   An agent can write their own win, lesson and commitment for their group's current meeting only.
+//   An agent can write their own win, lesson and commitment for their group's current meeting only,
+//   until the leader presses Start WIG (Dec 18, 2026). Agents see only their own WIG, never anyone else's.
 //   Only the group's leader (or an admin) marks commitments kept or missed, and starts or calls off a meeting.
 
 import { env, sb, personFromRequest, easternToday } from './_wtd/core.js'
 import { cohortsFor, meetingBoard, nextMeeting, statusOf, commitmentStates } from './_wtd/wig.js'
 import { handleOneOnOne, remindPrep, cancelUnprepped } from './_wtd/oneonone-api.js'
 import { handleAdmin } from './_wtd/admin-api.js'
+import { remindWig, winToOneOnOne, wigStats } from './_wtd/wigprep.js'
 
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '')
 const clip = (s, n = 500) => (s == null ? null : String(s).trim().slice(0, n) || null)
@@ -35,8 +38,8 @@ export default async function handler(req, res) {
     // Scheduled: the hourly 1:1 prep reminder.
     if (action === 'oo_remind') {
       if (!req.headers['x-push-secret'] || req.headers['x-push-secret'] !== process.env.PUSH_HOOK_SECRET) return res.status(401).json({ error: 'Unauthorized' })
-      const [reminded, called] = await Promise.all([remindPrep(), cancelUnprepped()])
-      return res.status(200).json({ reminded, called })
+      const [reminded, called, wig] = await Promise.all([remindPrep(), cancelUnprepped(), remindWig()])
+      return res.status(200).json({ reminded, called, wig })
     }
 
     const profile = await personFromRequest(req)
@@ -55,6 +58,15 @@ export default async function handler(req, res) {
       const date = isDate(req.query.date) ? req.query.date : nextMeeting(cohort, today)
       const board = await meetingBoard(cohort, date, today)
       return res.status(200).json({ today, canEdit, groups: groups.map(g => ({ id: g.id, name: g.name })), ...board })
+    }
+
+    if (action === 'stats') {
+      if (!isLeader) throw fail(403, 'Not allowed.')
+      const groups = await cohortsFor(profile)
+      const cohort = groups.find(g => g.id === req.query.cohort)
+      if (!cohort) throw fail(404, 'Group not found.')
+      const through = isDate(req.query.date) && req.query.date < today ? req.query.date : today
+      return res.status(200).json(await wigStats(cohort, through))
     }
 
     if (action === 'people') {
@@ -84,18 +96,17 @@ export default async function handler(req, res) {
       const date = isDate(req.query.date) && req.query.date <= current ? req.query.date : current
       const board = await meetingBoard(cohort, date, today)
       const me = board.rows.find(r => r.id === who.id)
-      // Agents see the room's numbers only: no one else's commitments, wins, lessons or status.
-      const room = board.rows.map(r => ({ id: r.id, name: r.id === who.id ? (self ? 'You' : r.first) : r.first, isMe: r.id === who.id, numbers: r.numbers }))
+      // Agents see only their own WIG (Dec 18, 2026): no one else's numbers, commitments, wins or lessons.
       const mine = await sb(`wig_commitments?agent_id=eq.${who.id}&cohort_id=eq.${cohort.id}&commitment=not.is.null&select=meeting_date,commitment,result&order=meeting_date.desc&limit=12`) || []
       return res.status(200).json({
         inGroup: true, today, self, name: who.first_name || '',
         cohort: board.cohort, meeting: board.meeting, range: board.range, meetings: board.meetings.filter(m => m.date <= current),
-        // Viewing someone else is look-only here; leaders change commitments in WIG.
-        canWrite: self && date === current && !board.meeting.cancelled,
+        current,
+        // Viewing someone else is look-only here; leaders change things in WIG. Prep locks at Start WIG.
+        canWrite: self && date === current && !board.meeting.cancelled && !board.meeting.started,
         readOrder: me ? board.rows.indexOf(me) + 1 : null,
-        me: me || null,
+        me: me ? { numbers: me.numbers, last: me.last, now: me.now, status: me.status } : null,
         history: mine.map(c => ({ meetingDate: c.meeting_date, text: c.commitment, result: c.result })),
-        room,
       })
     }
 
@@ -113,15 +124,23 @@ export default async function handler(req, res) {
         const [m] = await sb(`cohort_members?cohort_id=eq.${cohort.id}&agent_id=eq.${profile.id}&left_at=is.null&select=id`) || []
         if (!m) throw fail(403, 'You’re not in this group.')
         if (b.meetingDate !== nextMeeting(cohort, today)) throw fail(403, 'This meeting is closed. Your leader can still change it.')
+        const [mt] = await sb(`wig_meetings?cohort_id=eq.${cohort.id}&meeting_date=eq.${b.meetingDate}&select=started_at,cancelled`) || []
+        if (mt && mt.started_at) throw fail(403, 'The WIG has started. Your leader has your prep and can change it during the meeting.')
+        if (mt && mt.cancelled) throw fail(403, 'This WIG was called off.')
       } else if (!leadsIt) throw fail(403, 'Only the group’s leader can change this.')
       const fields = {}
       for (const k of ['win', 'lesson', 'commitment']) if (k in b) fields[k] = clip(b[k])
+      // Who typed each box, so the leader's screen can show what the agent filled in before the WIG.
+      if ('win' in fields) fields.win_by = fields.win ? profile.id : null
+      if ('lesson' in fields) fields.lesson_by = fields.lesson ? profile.id : null
       if ('commitment' in fields) fields.commitment_by = profile.id
       fields.updated_at = new Date().toISOString()
       await sb('wig_commitments?on_conflict=cohort_id,agent_id,meeting_date', {
         method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ cohort_id: cohort.id, agent_id: agentId, meeting_date: b.meetingDate, ...fields }),
       })
+      // The win also fills a blank "One professional win" on a 1:1 within 7 days.
+      if (fields.win) await winToOneOnOne(agentId, b.meetingDate, fields.win)
       return res.status(200).json({ saved: true })
     }
 
@@ -132,7 +151,7 @@ export default async function handler(req, res) {
       if (result !== null && !['done', 'missed', 'cause'].includes(result)) throw fail(400, 'Unknown result.')
       const rows = await sb(`wig_commitments?cohort_id=eq.${cohort.id}&agent_id=eq.${encodeURIComponent(b.agentId)}&meeting_date=eq.${b.meetingDate}`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ result, result_by: result ? profile.id : null, result_at: result ? new Date().toISOString() : null, updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ result, result_by: result ? profile.id : null, result_at: result ? new Date().toISOString() : null, ...(result === 'cause' && 'reason' in b ? { cause_reason: clip(b.reason, 300) } : result !== 'cause' ? { cause_reason: null } : {}), updated_at: new Date().toISOString() }),
       })
       if (!rows || !rows.length) throw fail(404, 'There’s no commitment from that meeting to mark.')
       // Send back the agent's updated status so the row can refresh.
@@ -141,9 +160,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ saved: true, status: statusOf(commitmentStates(mine, cohort, cancelled, today), today) })
     }
 
-    if (action === 'start' || action === 'cancel' || action === 'restore') {
+    if (action === 'start' || action === 'end' || action === 'cancel' || action === 'restore') {
       const row = { cohort_id: cohort.id, meeting_date: b.meetingDate }
       if (action === 'start') Object.assign(row, { started_at: new Date().toISOString(), started_by: profile.id, cancelled: false })
+      if (action === 'end') Object.assign(row, { ended_at: new Date().toISOString(), ended_by: profile.id })
       if (action === 'cancel') Object.assign(row, { cancelled: true, cancelled_reason: clip(b.reason, 200) })
       if (action === 'restore') Object.assign(row, { cancelled: false, cancelled_reason: null })
       await sb('wig_meetings?on_conflict=cohort_id,meeting_date', {

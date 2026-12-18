@@ -139,9 +139,9 @@ export async function meetingBoard(cohort, meetingDate, today) {
   const now = easternNow()
   const [members, meetingRows, commitRows, leader] = await Promise.all([
     membersOf(cohort.id, meetingDate < today ? meetingDate : today),
-    sb(`wig_meetings?cohort_id=eq.${cohort.id}&select=meeting_date,started_at,cancelled,cancelled_reason`),
+    sb(`wig_meetings?cohort_id=eq.${cohort.id}&select=meeting_date,started_at,ended_at,cancelled,cancelled_reason`),
     sb(`wig_commitments?cohort_id=eq.${cohort.id}&meeting_date=gte.${addDays(meetingDate, -7 * (RISK_WEEKS + 6))}&select=*&order=meeting_date.asc`),
-    cohort.leader_id ? sb(`profiles?id=eq.${cohort.leader_id}&select=first_name,last_name`) : [],
+    cohort.leader_id ? sb(`profiles?id=eq.${cohort.leader_id}&select=first_name,last_name,zoom_link`) : [],
   ])
   const cancelled = new Set((meetingRows || []).filter(m => m.cancelled).map(m => m.meeting_date))
   const thisMeeting = (meetingRows || []).find(m => m.meeting_date === meetingDate) || null
@@ -165,6 +165,9 @@ export async function meetingBoard(cohort, meetingDate, today) {
       numbers: six.numbers[m.id],
       last: last ? { meetingDate: last.meeting_date, text: last.commitment, result: last.result || null, state: last.state } : null,
       now: { win: raw.win || '', lesson: raw.lesson || '', commitment: raw.commitment || '' },
+      // Which boxes the agent filled in themselves before the WIG (Dec 18, 2026).
+      fromAgent: { win: !!raw.win && raw.win_by === m.id, lesson: !!raw.lesson && raw.lesson_by === m.id, commitment: !!raw.commitment && raw.commitment_by === m.id },
+      causeReason: last ? last.cause_reason || '' : '',
       // Commitment status counts WIG commitments, 1:1 actions and 1:1 prep together.
       status: statusOf([...mine, ...oneOnOneItems((ooRows || []).filter(o => o.agent_id === m.id), now)], today),
     }
@@ -178,6 +181,8 @@ export async function meetingBoard(cohort, meetingDate, today) {
     cohort: {
       id: cohort.id, name: cohort.name, division: cohort.division, cadence: cadenceLabel(cohort), cadenceWeeks: cohort.cadence_weeks || 1,
       leader: leader && leader[0] ? `${leader[0].first_name} ${leader[0].last_name}`.trim() : '',
+      time: cohort.wig_time || null, minutes: cohort.wig_minutes || 30,
+      zoom: (leader && leader[0] && leader[0].zoom_link) || '',
     },
     meeting: {
       date: meetingDate,
@@ -186,6 +191,7 @@ export async function meetingBoard(cohort, meetingDate, today) {
       isToday: meetingDate === today,
       upcoming: meetingDate > today,
       started: !!(thisMeeting && thisMeeting.started_at),
+      ended: !!(thisMeeting && thisMeeting.ended_at),
       cancelled: !!(thisMeeting && thisMeeting.cancelled),
       cancelledReason: (thisMeeting && thisMeeting.cancelled_reason) || '',
       first: meetingDate === cohort.start_date,

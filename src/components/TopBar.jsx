@@ -207,6 +207,7 @@ export default function TopBar({ onToggleSidebar, onNavigate, dmUnread = 0, acti
     // 1:1 alerts (Dec 16, 2026): requests go to the leader's Alerts, the rest to the agent's 1:1.
     if (n.type === 'oo_request') { if (onNavigate) onNavigate('leader:alerts'); return }
     if (OO_TYPES.has(n.type)) { if (onNavigate) onNavigate('coaching:oo'); return }
+    if (n.type === 'wig_prep_due') { if (onNavigate) onNavigate('coaching:wig'); return }
     const view = CHANNEL_TO_VIEW[n.channel] || 'ch-agentship'
     if (onNavigate) onNavigate(view)
   }
@@ -265,9 +266,11 @@ export default function TopBar({ onToggleSidebar, onNavigate, dmUnread = 0, acti
                   {notifications.map(n => (
                     <button key={n.id} style={styles.notifItem} onClick={() => openNotification(n)}>
                       <span style={styles.notifLine}>
-                        {n.type !== 'event_soon' && n.type !== 'oo_prep_due' && <strong style={{ color: '#fff', fontWeight: 600 }}>{actorName(n)}</strong>}
+                        {n.type !== 'event_soon' && n.type !== 'oo_prep_due' && n.type !== 'wig_prep_due' && <strong style={{ color: '#fff', fontWeight: 600 }}>{actorName(n)}</strong>}
                         {n.type === 'oo_prep_due'
                           ? <><strong style={{ color: '#fff', fontWeight: 600 }}>1:1 prep due tonight</strong> <span>{n.preview}</span></>
+                          : n.type === 'wig_prep_due'
+                          ? <><strong style={{ color: '#fff', fontWeight: 600 }}>WIG prep</strong> <span>{n.preview}</span></>
                           : n.type === 'oo_scheduled'
                           ? <> scheduled your 1:1 <span>{n.preview}</span></>
                           : n.type === 'oo_moved'

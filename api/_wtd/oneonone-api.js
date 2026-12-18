@@ -24,6 +24,7 @@ import { cohortsFor, commitmentStates, statusOf, RISK_WEEKS } from './wig.js'
 import { planFor as planOf } from './board.js'
 import { phaseInfo, FIRST_PROMPT, PROMPT_EVERY, FOCUS, firstOfNextMonth } from './phase.js'
 import { easternNow, prepDue, stateOf, STATE_LABEL, oneOnOneItems, prepFacts, picksNow, diagnosis, winsFor } from './oneonone.js'
+import { winToWig, wigWinFor } from './wigprep.js'
 
 function fail(status, message) { const e = new Error(message); e.status = status; return e }
 const clip = (v, n = 600) => (v == null ? '' : String(v).trim().slice(0, n))
@@ -465,6 +466,8 @@ export async function handleOneOnOne(action, req, profile, today) {
       fields.snapshot = { financial: facts.financial, taken: facts.taken, uc: facts.uc, sourceMix: facts.sourceMix, asOf: today }
     }
     await patch(o.id, fields)
+    // "One professional win" also fills a blank win on the WIG within 7 days before this 1:1 (Dec 18, 2026).
+    if (prep.winPro) await winToWig(profile.id, o.meeting_date, prep.winPro)
     return { saved: true, submitted: !!b.submit }
   }
 
@@ -491,12 +494,16 @@ export async function handleOneOnOne(action, req, profile, today) {
     if (!isTime(b.time)) throw fail(400, 'Pick a time.')
     // Early prep the agent already started comes along with the new 1:1.
     const [draft] = await sb(`oo_drafts?agent_id=eq.${b.agentId}&select=prep,picks`) || []
+    // A win the agent already gave for that week's WIG starts their "One professional win".
+    const startPrep = { ...((draft && draft.prep) || {}) }
+    if (!startPrep.winPro) { const w = await wigWinFor(b.agentId, b.date); if (w) startPrep.winPro = w }
     const dueTonight = addDays(b.date, -1) === today && now.slice(11, 13) >= '12'
     const [made] = await sb('one_on_ones', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
         agent_id: b.agentId, leader_id: profile.id, meeting_date: b.date, meeting_time: b.time, created_by: profile.id,
-        ...(draft ? { prep: draft.prep || {}, picks: draft.picks || [] } : {}),
+        ...(draft ? { picks: draft.picks || [] } : {}),
+        ...(Object.keys(startPrep).length ? { prep: startPrep } : {}),
         ...(dueTonight ? { reminded_at: new Date().toISOString() } : {}),
       }),
     }) || []
