@@ -213,6 +213,16 @@ function Prep({ data, write, prep, setPrep, picks, setPicks, save, busy, note, y
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 15, fontWeight: 700 }}>3. What’s in the works?</div><div style={{ ...ui.label, color: GOLD }}>A and B filled in · you pick C and D</div>
         </div>
+        {f && f.fub !== 'ok' && (
+          <div style={{ ...ui.banner, fontSize: 13 }}>
+            <i className="ti ti-info-circle" aria-hidden="true" style={{ color: GOLD, fontSize: 18 }} />
+            <div>{f.fub === 'none'
+              ? <>This section fills in from Follow Up Boss, and {data.self ? 'your account isn’t' : `${data.name}’s account isn’t`} linked to it yet. Ask operations to connect it.</>
+              : <>This section fills in from {data.self ? 'your' : `${data.name}’s`} deals in Follow Up Boss, and there aren’t any yet. Once {data.self ? 'you go on appointments and sign clients' : 'they go on appointments and sign clients'}, they show up here.</>}
+            </div>
+          </div>
+        )}
+        <div style={{ ...ui.hint, marginTop: -2 }}>A and B come straight from Follow Up Boss, so there’s nothing to type. For C and D, pick from the lists.</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
           <PickList title="A. Clients taken this month" items={f?.taken || []} empty="None yet this month" foot={f?.sourceMix ? `Source mix: ${f.sourceMix}` : ''} />
           <PickList title="B. Under contract this month" items={f?.uc || []} empty="None yet this month" />
@@ -235,7 +245,7 @@ function Prep({ data, write, prep, setPrep, picks, setPicks, save, busy, note, y
         {write && nextPicks.length < 4 && (
           f && f.nextOptions.length > nextPicks.length
             ? <PickSelect options={unused(f.nextOptions, 'next')} onPick={id => addPick('next', id)} label={`Pick client ${nextPicks.length + 1} of 4`} />
-            : <div style={ui.hint}>No more appointments gone on to pick from.</div>
+            : <div style={ui.hint}>{nextPicks.length ? 'No more appointments to pick from.' : 'Nothing to pick yet. This list shows appointments you’ve gone on in the last 12 months that haven’t signed.'}</div>
         )}
         <div style={ui.hint}>A = very likely to sign. B = could go either way.</div>
 
@@ -248,7 +258,7 @@ function Prep({ data, write, prep, setPrep, picks, setPicks, save, busy, note, y
           </div>
         ))}
         {write && f && unused(f.ucOptions, 'uc30').length > 0 && <PickSelect options={unused(f.ucOptions, 'uc30')} onPick={id => addPick('uc30', id)} label="Add a client" />}
-        {f && !f.ucOptions.length && <div style={ui.hint}>No signed clients waiting to go under contract.</div>}
+        {f && !f.ucOptions.length && <div style={ui.hint}>Nothing to pick yet. This list shows signed clients who aren’t under contract.</div>}
       </section>
 
       {QUESTIONS.map(([k, l]) => (
@@ -284,15 +294,17 @@ export function Financial({ f, auto }) {
     <section style={ui.card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>2. Financial goals: {auto ? 'are you on track?' : 'as of the prep'}</div>
-        {auto && <div style={{ ...ui.label, color: GOLD }}>Filled in for you · from your plan</div>}
+        {auto && <div style={{ ...ui.label, color: GOLD }}>Filled in for you · from your {f.planYear || ''} plan</div>}
       </div>
+      {f.startsSoon && <div style={ui.hint}>Your {f.planYear} plan starts January 1. Actuals and pace begin counting then.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
         <Box k="Goal" v={money(f.goalGci)} s={`${f.goalTx} closings`} />
         <Box k="Actual" v={money(f.actualGci)} s={`${f.actualTx} closing${f.actualTx === 1 ? '' : 's'}`} />
         <Box k="Still need" v={money(f.needGci)} s={`${f.needTx} closings`} hi />
       </div>
       <div style={{ fontSize: 13 }}>
-        {f.onPace ? <b style={{ color: '#7CC98A' }}>▲ On pace.</b>
+        {f.startsSoon ? <b style={{ color: GOLD }}>Starts January 1.</b>
+          : f.onPace ? <b style={{ color: '#7CC98A' }}>▲ On pace.</b>
           : <><b style={{ color: RED }}>▼ Behind pace.</b> {f.behindBy} closing{f.behindBy === 1 ? '' : 's'} behind where the plan says to be today.</>}
       </div>
     </section>
