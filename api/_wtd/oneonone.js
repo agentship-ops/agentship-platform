@@ -57,28 +57,35 @@ const dealView = d => ({ dealId: d.fub_deal_id, name: d.client_name || 'Client',
 export async function prepFacts(agent, today) {
   const year = Number(today.slice(0, 4))
   const y0 = `${year}-01-01`, m0 = today.slice(0, 7) + '-01'
-  const [plan, deals] = await Promise.all([
+  const [thisPlan, nextPlan, deals] = await Promise.all([
     planFor(agent.id, year),
+    today.slice(5, 7) === '12' ? planFor(agent.id, year + 1) : null,
     agent.fub_user_id ? sb(`leaderboard_deals?owner_fub_user_id=eq.${agent.fub_user_id}&select=fub_deal_id,client_name,side,lead_source,appt_met_date,signed_date,under_contract_date,closed_date,agent_gci`) : [],
   ])
   const all = deals || []
-  const closed = all.filter(d => d.closed_date && d.closed_date >= y0 && d.closed_date <= today)
+  // In December, a locked plan for next year shows in #2 if this year has none (Dec 18, 2026).
+  // Its year hasn't started, so nothing is closed toward it yet and it can't be behind.
+  const ahead = !thisPlan && !!nextPlan
+  const plan = thisPlan || nextPlan
+  const closed = ahead ? [] : all.filter(d => d.closed_date && d.closed_date >= y0 && d.closed_date <= today)
   const actualGci = Math.round(closed.reduce((s, d) => s + (Number(d.agent_gci) || 0), 0))
   const goalGci = plan ? Math.round(Number(plan.gci) || 0) : null
   const goalTx = plan ? Math.round(Number(plan.tx) || 0) : null
   const dayFrac = (Math.round((new Date(today + 'T12:00:00Z') - new Date(y0 + 'T12:00:00Z')) / 86400000) + 1) / (year % 4 === 0 ? 366 : 365)
   const expected = goalTx ? goalTx * dayFrac : 0
-  const behindBy = goalTx ? Math.max(0, Math.ceil(expected - closed.length)) : null
+  const behindBy = ahead ? 0 : goalTx ? Math.max(0, Math.ceil(expected - closed.length)) : null
   const takenThisMonth = all.filter(d => d.signed_date && d.signed_date >= m0 && d.signed_date <= today)
   const ucThisMonth = all.filter(d => d.under_contract_date && d.under_contract_date >= m0 && d.under_contract_date <= today)
   const yearAgo = addDays(today, -365)
   return {
     financial: {
-      hasPlan: !!plan, goalGci, goalTx, actualGci, actualTx: closed.length,
+      hasPlan: !!plan, planYear: ahead ? year + 1 : year, startsSoon: ahead, goalGci, goalTx, actualGci, actualTx: closed.length,
       needGci: goalGci != null ? Math.max(0, goalGci - actualGci) : null,
       needTx: goalTx != null ? Math.max(0, goalTx - closed.length) : null,
       onPace: goalTx ? behindBy === 0 : null, behindBy,
     },
+    // So the screen can say why A to D are empty: not linked to Follow Up Boss, or no deals there yet.
+    fub: !agent.fub_user_id ? 'none' : all.length ? 'ok' : 'empty',
     taken: takenThisMonth.map(dealView),
     uc: ucThisMonth.map(dealView),
     sourceMix: mix(takenThisMonth),
