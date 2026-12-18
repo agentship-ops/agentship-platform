@@ -1,16 +1,16 @@
-// My Agents: leaders and admins see every agent's business at a glance,
-// furthest behind at the top. Built only from shared data (mb_plan_goals,
+// My Agents: admins see every agent, a leader sees only the group(s) they lead (Dec 18, 2026).
+// Open an agent for their coaching page (AgentCoach): the 1:1 in order, goals vs actuals,
+// conversion rates and the full business plan, all in one place. Built only from shared data (mb_plan_goals,
 // mb_plan_revisions, and Follow Up Boss deals); private plans are never read.
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/AuthContext'
 import { fubActuals, activityYtd, dealSum, monthActual, monthGoal, goalThru, R, $f, FIRST_PLAN_YEAR } from '../../lib/myBusiness/calc'
 import { fubIdMap, DEAL_FIELDS, loadStandard } from '../../lib/myBusiness/data'
-import LeaderCard from './LeaderCard'
+import LeaderCard, { ActivityTable, RatesTable } from './LeaderCard'
 import { MonthSelect, PaceTag, notStarted } from './ui'
-import OneOnOnePanel from '../winTheDay/OneOnOnePanel'
-import AgentYear from '../winTheDay/AgentYear'
-import { ooGet, fmtDate, pill, STATE_COLOR } from '../winTheDay/ooUi'
+import AgentCoach from '../winTheDay/AgentCoach'
+import { ooGet, fmtDate, pill, STATE_COLOR, LEVEL_COLOR } from '../winTheDay/ooUi'
 import './mb.css'
 
 // The lane set on the person's profile wins; otherwise the lane they picked in their plan.
@@ -38,11 +38,13 @@ export default function MyAgents() {
   const [laneFilter, setLaneFilter] = useState('all')
   const [sort, setSort] = useState({ key: 'lane', dir: 1 })
   const [ooNext, setOoNext] = useState({})   // agent id -> { date, state } for the Next 1:1 column
-  const [ooOpen, setOoOpen] = useState(null) // agent whose 1:1 panel is open
-  const [yearOpen, setYearOpen] = useState(null) // agent whose Agent Year is open (one panel at a time)
-  const openOo = id => { setYearOpen(null); setOoOpen(o => (o === id ? null : id)) }
-  const openYear = id => { setOoOpen(null); setYearOpen(o => (o === id ? null : id)) }
-  const loadOo = () => ooGet({ action: 'oo_roster' }).then(j => setOoNext(j.next || {})).catch(() => {})
+  const [status, setStatus] = useState({})   // agent id -> commitment status { level, label }
+  const [led, setLed] = useState([])         // agents in a group this person leads (shown even if kept off the roster)
+  const [visible, setVisible] = useState(undefined) // null = everyone (admins); a list = only these (leaders)
+  const [hidden, setHidden] = useState(new Set())
+  const loadOo = () => ooGet({ action: 'oo_roster' })
+    .then(j => { setOoNext(j.next || {}); setStatus(j.status || {}); setLed(j.led || []); setVisible(j.visible ?? null) })
+    .catch(() => setVisible(v => (v === undefined ? null : v)))
   // Agentship standard conversion rates for each lane, for the Standard column on the card.
   const [stdRates, setStdRates] = useState({})
   useEffect(() => {
@@ -66,8 +68,8 @@ export default function MyAgents() {
         ])
         for (const x of [g, r, d]) if (x.error) throw x.error
         if (!alive) return
-        const hidden = new Set((h.data || []).map(x => x.user_id))
-        setProfiles(pr.filter(p => !hidden.has(p.id))); setIdMap(map); setGoals(g.data || []); setRevs(r.data || []); setDeals(d.data || []); setNurt(nu.data || [])
+        setHidden(new Set((h.data || []).map(x => x.user_id)))
+        setProfiles(pr); setIdMap(map); setGoals(g.data || []); setRevs(r.data || []); setDeals(d.data || []); setNurt(nu.data || [])
         setLoading(false)
       } catch (e) { if (alive) { setErr(e.message || String(e)); setLoading(false) } }
     })()
@@ -77,9 +79,14 @@ export default function MyAgents() {
   const years = useMemo(() => [...new Set([curY, ...goals.map(g => g.plan_year)])].filter(y => y >= FIRST_PLAN_YEAR).sort((a, b) => a - b), [goals, curY])
   function changeYear(y) { setYear(y); setThru(monthFor(y)); setSel(null) }
 
+  // Kept-off-the-roster people (test accounts, founders) stay hidden, except an agent in a group this
+  // person leads. A leader sees only their group; admins see everyone.
+  const shown = useMemo(() => profiles
+    .filter(p => !hidden.has(p.id) || led.includes(p.id))
+    .filter(p => !Array.isArray(visible) || visible.includes(p.id)), [profiles, hidden, led, visible])
   const rows = useMemo(() => {
     const goalOf = {}; goals.filter(g => g.plan_year === year).forEach(g => { goalOf[g.user_id] = g })
-    const people = profiles.filter(p => p.account_type === 'agent' || goalOf[p.id])
+    const people = shown.filter(p => p.account_type === 'agent' || goalOf[p.id])
     return people.map(p => {
       const g = goalOf[p.id]
       const ids = idMap[p.id] || []
@@ -96,7 +103,7 @@ export default function MyAgents() {
         onAll: ytd.closed >= cT && s.tx > 0 && ok(inc.gci, gT), ratio: cT ? ytd.closed / cT : 0,
       }
     }).sort((a, b) => a.ratio - b.ratio)
-  }, [profiles, idMap, goals, deals, year, thru])
+  }, [shown, idMap, goals, deals, year, thru])
 
   const current = sel && rows.find(r => r.p.id === sel)
 
@@ -113,7 +120,7 @@ export default function MyAgents() {
     if (!error && data) setUnlocked(next)
   }
 
-  if (loading) return <div className="mb"><div className="wrap single"><p className="note">Loading your agents…</p></div></div>
+  if (loading || visible === undefined) return <div className="mb"><div className="wrap single"><p className="note">Loading your agents…</p></div></div>
   if (err) return <div className="mb"><div className="wrap single"><h1>My Agents</h1><p className="lede">Something went wrong: {err}</p></div></div>
 
   const header = (
@@ -135,23 +142,26 @@ export default function MyAgents() {
   )
 
   if (current) {
+    const lane = laneLabel(current.p.division || current.s?.division || current.g?.lane)
+    const fullPlan = current.noPlan ? (
+      <p className="lede">No locked-in plan for {year} yet. This is a good one to follow up on after the clinic.</p>
+    ) : (
+      <LeaderCard s={{ ...current.s, name: fullName(current.p), division: current.p.division || current.s.division }} act={current.act} year={year} thru={thru} setThru={setThru} stdRates={stdRates[current.p.division || current.s.division]}
+        revisions={revs.filter(r => r.user_id === current.p.id && r.plan_year === year)} committedAt={current.g.committed_at}>
+        {isAdmin && year < curY && unlocked != null && (
+          <div className="banner flex" style={{ marginTop: 16, marginBottom: 0 }}>
+            <span>{unlocked ? `${year} is unlocked. This agent can edit it.` : new Date() > new Date(year + 1, 0, 31, 23, 59, 59) ? `${year} is read-only for this agent.` : `${year} becomes read-only after January 31, ${year + 1}.`}</span>
+            <button type="button" className="btn ghost" style={{ padding: '8px 16px', fontSize: 13 }} onClick={toggleUnlock}>{unlocked ? `Lock ${year}` : `Unlock ${year}`}</button>
+          </div>
+        )}
+      </LeaderCard>
+    )
     return (
       <div className="mb"><div className="wrap single"><div className="main">
-        <button type="button" className="btn ghost" style={{ marginBottom: 18 }} onClick={() => setSel(null)}>All agents</button>
-        <p className="kicker">Business plan</p><h1>{fullName(current.p)}</h1>
-        {current.noPlan ? (
-          <p className="lede">No locked-in plan for {year} yet. This is a good one to follow up on after the clinic.</p>
-        ) : (
-          <LeaderCard s={{ ...current.s, name: fullName(current.p), division: current.p.division || current.s.division }} act={current.act} year={year} thru={thru} setThru={setThru} stdRates={stdRates[current.p.division || current.s.division]}
-            revisions={revs.filter(r => r.user_id === current.p.id && r.plan_year === year)} committedAt={current.g.committed_at}>
-            {isAdmin && year < curY && unlocked != null && (
-              <div className="banner flex" style={{ marginTop: 16, marginBottom: 0 }}>
-                <span>{unlocked ? `${year} is unlocked. This agent can edit it.` : new Date() > new Date(year + 1, 0, 31, 23, 59, 59) ? `${year} is read-only for this agent.` : `${year} becomes read-only after January 31, ${year + 1}.`}</span>
-                <button type="button" className="btn ghost" style={{ padding: '8px 16px', fontSize: 13 }} onClick={toggleUnlock}>{unlocked ? `Lock ${year}` : `Unlock ${year}`}</button>
-              </div>
-            )}
-          </LeaderCard>
-        )}
+        <AgentCoach agentId={current.p.id} name={fullName(current.p)} lane={lane}
+          paceTag={current.noPlan ? <span className="tag">No plan yet</span> : <PaceTag on={current.onAll} year={year} />}
+          numbers={current.noPlan ? null : <CoachNumbers r={current} year={year} thru={thru} setThru={setThru} stdRates={stdRates[current.p.division || current.s.division]} />}
+          fullPlan={fullPlan} onBack={() => setSel(null)} onChanged={loadOo} />
       </div></div></div>
     )
   }
@@ -182,51 +192,75 @@ export default function MyAgents() {
       </button>
     </th>
   )
+  const open = id => setSel(id)
+  const statusCell = id => {
+    const st = status[id]
+    return st ? <span style={pill(LEVEL_COLOR[st.level])}>{st.label}</span> : <span className="note">—</span>
+  }
   return (
     <div className="mb"><div className="wrap single"><div className="main">
       <p className="kicker">Leader view</p><h1>My Agents</h1>
-      <p className="lede">Everyone's business at a glance. Click a column heading to sort by it, a name to open their business plan, or Next 1:1 to open their 1:1.</p>
+      <p className="lede">{Array.isArray(visible) ? 'The agents in the group you lead. ' : ''}Open anyone for their coaching page: their 1:1, goals vs actuals and conversion rates in one place.</p>
       {header}
+      {!sorted.length && <p className="note">{Array.isArray(visible) ? 'No agents in a group you lead yet.' : 'No agents to show.'}</p>}
       <div className="tbl-wrap"><table>
-        <thead><tr>{sortTh('name', 'Agent')}{sortTh('lane', 'Lane')}{sortTh('closings', 'Closings YTD / plan')}{sortTh('gci', 'GCI YTD / plan')}{sortTh('appts', 'Appts set this month / goal')}{sortTh('pace', 'Pace')}<th>Next 1:1</th><th>Year</th></tr></thead>
-        <tbody>{sorted.map(r => pending ? (
-          // Before the plan year begins there is nothing to compare yet, so the
-          // numbers stay blank; the agent's card still shows their full plan.
+        <thead><tr>{sortTh('name', 'Agent')}{sortTh('closings', 'Closings YTD / plan')}{sortTh('gci', 'GCI YTD / plan')}{sortTh('pace', 'Pace')}<th>Commitments</th><th>Next 1:1</th><th></th></tr></thead>
+        <tbody>{sorted.map(r => (
           <tr key={r.p.id}>
-            <td><button type="button" className="linkbtn" onClick={() => setSel(r.p.id)}>{fullName(r.p)}</button></td>
-            <td>{laneLabel(r.p.division || r.s?.division || r.g?.lane)}</td><td>—</td><td>—</td><td>—</td>
-            <td>{r.noPlan ? <span className="tag">No plan yet</span> : <PaceTag year={year} />}</td>
-            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => openOo(r.p.id)} /></td>
-            <td><button type="button" onClick={() => openYear(r.p.id)} aria-expanded={yearOpen === r.p.id} style={{ ...pill(yearOpen === r.p.id ? '#C9A84C' : '#A8A8A8'), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif' }}><i className="ti ti-calendar-stats" aria-hidden="true" /> Agent Year</button></td>
-          </tr>
-        ) : (
-          <tr key={r.p.id}>
-            <td><button type="button" className="linkbtn" onClick={() => { setSel(r.p.id); setThru(thru) }}>{fullName(r.p)}</button></td>
-            {r.noPlan ? (
-              <><td>{laneLabel(r.p.division || r.g?.lane)}</td><td>{r.act.months.slice(0, thru + 1).reduce((s, m) => s + m.closed, 0)} / —</td><td>—</td><td>{r.act.months[thru].set} / —</td><td><span className="tag">No plan yet</span></td></>
-            ) : (
-              <><td>{laneLabel(r.p.division || r.s.division)}</td>
-                <td>{R(r.ytd.closed)} / {r.cT}</td><td>{$f(r.inc.gci)} / {$f(r.gT)}</td><td>{r.setAct} / {r.setGoal}</td>
-                <td><PaceTag on={r.onAll} year={year} /></td></>
-            )}
-            <td><OoCell n={ooNext[r.p.id]} open={ooOpen === r.p.id} onClick={() => openOo(r.p.id)} /></td>
-            <td><button type="button" onClick={() => openYear(r.p.id)} aria-expanded={yearOpen === r.p.id} style={{ ...pill(yearOpen === r.p.id ? '#C9A84C' : '#A8A8A8'), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif' }}><i className="ti ti-calendar-stats" aria-hidden="true" /> Agent Year</button></td>
+            <td><button type="button" className="linkbtn" onClick={() => open(r.p.id)}>{fullName(r.p)}</button><div className="note" style={{ margin: 0 }}>{laneOf(r)}</div></td>
+            {pending ? <><td>—</td><td>—</td></>
+              : r.noPlan ? <><td>{closedYtd(r)} / —</td><td>—</td></>
+              : <><td>{R(r.ytd.closed)} / {r.cT}</td><td>{$f(r.inc.gci)} / {$f(r.gT)}</td></>}
+            <td>{r.noPlan ? <span className="tag">No plan yet</span> : <PaceTag on={r.onAll} year={year} />}</td>
+            <td>{statusCell(r.p.id)}</td>
+            <td><OoCell n={ooNext[r.p.id]} onClick={() => open(r.p.id)} /></td>
+            <td><button type="button" className="btn" style={{ padding: '7px 16px', fontSize: 13 }} onClick={() => open(r.p.id)}>Open</button></td>
           </tr>
         ))}</tbody>
       </table></div>
-      {ooOpen && <OneOnOnePanel agentId={ooOpen} onClose={() => setOoOpen(null)} onChanged={loadOo} />}
-      {yearOpen && <AgentYear agentId={yearOpen} onClose={() => setYearOpen(null)} onOpenOneOnOne={() => openOo(yearOpen)} />}
     </div></div></div>
   )
 }
 
+// Goals vs actuals and conversion rates for the coaching page (step 2).
+function CoachNumbers({ r, year, thru, setThru, stdRates }) {
+  const s = r.s
+  const pending = notStarted(year)
+  const frac = (thru + 1) / 12
+  const takeT = s.plan.take * frac
+  const box = (k, v, of, on, sub) => (
+    <div style={{ background: '#0A0A0A', borderRadius: 10, padding: 12, minWidth: 0 }}>
+      <div style={{ fontSize: 10.5, color: '#A8A8A8', textTransform: 'uppercase', letterSpacing: '.05em', fontWeight: 600 }}>{k}</div>
+      <div style={{ fontSize: 19, fontWeight: 700, margin: '5px 0 2px' }}>{v} {of && <span style={{ fontSize: 12, color: '#A8A8A8', fontWeight: 600 }}>/ {of}</span>}</div>
+      <div style={{ fontSize: 11.5, color: pending || on == null ? '#A8A8A8' : on ? '#7CC98A' : '#F08A8A' }}>{pending ? 'Starts Jan 1' : sub || (on ? 'On pace' : 'Behind pace')}</div>
+    </div>
+  )
+  const needTx = Math.max(0, (s.tx || 0) - r.ytd.closed), needGci = Math.max(0, s.plan.gci - r.inc.gci)
+  return (
+    <article className="agent-card" style={{ marginTop: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+        <h2 style={{ margin: 0 }}>Year to date</h2>
+        <MonthSelect label="Through month" value={thru} onChange={setThru} year={year} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 12 }}>
+        {box('Closings', R(r.ytd.closed), s.tx, r.ytd.closed >= r.cT && s.tx > 0)}
+        {box('GCI', $f(r.inc.gci), $f(s.plan.gci), r.inc.gci >= r.gT && r.gT > 0)}
+        {box('Their income', $f(r.inc.take), $f(s.plan.take), r.inc.take >= takeT && takeT > 0)}
+        {box('Still need', needTx, null, null, `closings · ${$f(needGci)} GCI`)}
+      </div>
+      <ActivityTable s={s} act={r.act} year={year} thru={thru} title="Activity: goal vs actual" />
+      <RatesTable s={s} act={r.act} year={year} thru={thru} stdRates={stdRates} />
+    </article>
+  )
+}
+
 // Next 1:1 column: the date and whether prep is in, or "Set date". Opens the 1:1 panel.
-function OoCell({ n, open, onClick }) {
+function OoCell({ n, onClick }) {
   const label = n ? `${fmtDate(n.date, { month: 'short', day: 'numeric' })} · ${n.state === 'ready' ? 'Ready' : 'Not yet'}` : 'Set date'
   const color = n ? STATE_COLOR[n.state] : '#A8A8A8'
   return (
-    <button type="button" onClick={onClick} aria-expanded={open}
-      style={{ ...pill(color), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif', background: open ? `${color}33` : `${color}1A` }}>
+    <button type="button" onClick={onClick}
+      style={{ ...pill(color), cursor: 'pointer', fontFamily: 'Montserrat, sans-serif' }}>
       <i className={`ti ${n ? (n.state === 'ready' ? 'ti-check' : 'ti-clock') : 'ti-calendar-plus'}`} aria-hidden="true" /> {label}
     </button>
   )

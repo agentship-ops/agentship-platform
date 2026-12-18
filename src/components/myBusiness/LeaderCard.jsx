@@ -66,21 +66,14 @@ export function PlanHistory({ revisions, committedAt }) {
   )
 }
 
-// stdRates: the Agentship standard conversion rates for the agent's lane (standards.rates).
-export default function LeaderCard({ s, act, revisions, committedAt, year, thru, setThru, they = true, stdRates, children }) {
+
+// Activity goal vs actual, weekly / monthly / year. Shared by the full card and the coaching page.
+export function ActivityTable({ s, act, year, thru, title = 'Activity: Goal vs. Actual' }) {
   const [period, setPeriod] = useState('month')
-  const [metric, setMetric] = useState('nurture')
   const nurtures = s.nurtures || []
   const ytd = activityYtd(nurtures, act, thru)
-  const frac = (thru + 1) / 12
   const pending = notStarted(year)
-  // Closings goal to date, the same running total the monthly goals add up to.
-  const tgt = goalThru(s.tx, thru), on = ytd.closed >= tgt && s.tx > 0
-  const inc = dealSum(act, s.division, 0, thru)
-  const pg = s.plan.gci * frac, pt = s.plan.take * frac
-  const ok = (v, t) => v >= t && t > 0
   const weeks = (thru + 1) * 52 / 12
-
   const actRows = ACT.map(([key, l]) => {
     const goalYr = s.chain[key] || 0
     let goal, actual
@@ -100,6 +93,19 @@ export default function LeaderCard({ s, act, revisions, committedAt, year, thru,
   })
   const periodLabel = period === 'year' ? 'Year to date vs. the full-year goal' : period === 'month' ? `${MONTHS[thru]} ${year}` : `Average week, January through ${MONTHS[thru]}`
 
+  return (
+    <>
+      <div className="headrow"><h2>{title}</h2><Seg value={period} onChange={setPeriod} options={[['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Annually']]} /></div>
+      <p className="note">{periodLabel}</p>
+      <div className="tbl-wrap"><table><thead><tr><th></th><th>Goal</th><th>Actual</th><th>Progress</th></tr></thead><tbody>{actRows}</tbody></table></div>
+    </>
+  )
+}
+
+// Conversion rates: the Agentship standard, the plan's rates, and actual year to date.
+export function RatesTable({ s, act, year, thru, stdRates }) {
+  const ytd = activityYtd(s.nurtures || [], act, thru)
+  const pending = notStarted(year)
   // Standard, goal, actual (Melissa, Dec 15, 2026). Below plan reads "N pts to go", not a negative.
   const rateRows = STAGES.map(([from, to, l]) => {
     const goal = num(s.funnel[from])
@@ -108,6 +114,28 @@ export default function LeaderCard({ s, act, revisions, committedAt, year, thru,
     const diff = a == null ? '—' : a >= goal ? (a > goal ? '+' + (a - goal) + ' pts' : 'On plan') : <span className="togo">{goal - a} pts to go</span>
     return <tr key={from}><td>{l}</td><td style={{ color: 'var(--muted)' }}>{std}%</td><td>{goal}%</td><td>{a == null ? '—' : a + '%'}</td><td>{diff}</td></tr>
   })
+
+  return (
+    <>
+      <h2>Conversion Rates</h2>
+      <p className="note">The Agentship standard, the plan's rates, and actual rates year to date</p>
+      <div className="tbl-wrap"><table><thead><tr><th></th><th>Standard</th><th>Goal</th><th>Actual</th><th>Compared to plan</th></tr></thead><tbody>{rateRows}</tbody></table></div>
+    </>
+  )
+}
+
+// stdRates: the Agentship standard conversion rates for the agent's lane (standards.rates).
+export default function LeaderCard({ s, act, revisions, committedAt, year, thru, setThru, they = true, stdRates, children }) {
+  const [metric, setMetric] = useState('nurture')
+  const nurtures = s.nurtures || []
+  const ytd = activityYtd(nurtures, act, thru)
+  const frac = (thru + 1) / 12
+  const pending = notStarted(year)
+  // Closings goal to date, the same running total the monthly goals add up to.
+  const tgt = goalThru(s.tx, thru), on = ytd.closed >= tgt && s.tx > 0
+  const inc = dealSum(act, s.division, 0, thru)
+  const pg = s.plan.gci * frac, pt = s.plan.take * frac
+  const ok = (v, t) => v >= t && t > 0
 
   const metricName = TRAJ.find(t => t[0] === metric)[1]
   // No dots before the year starts. The goal line is the plan's monthly average.
@@ -148,13 +176,8 @@ export default function LeaderCard({ s, act, revisions, committedAt, year, thru,
       <div className="tbl-wrap"><table className="narrow"><thead><tr><th>{year}</th><th>Planned</th></tr></thead><tbody><PlanPLRows s={s} /></tbody></table></div>
       <CushionNote s={s} />
 
-      <div className="headrow"><h2>Activity: Goal vs. Actual</h2><Seg value={period} onChange={setPeriod} options={[['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Annually']]} /></div>
-      <p className="note">{periodLabel}</p>
-      <div className="tbl-wrap"><table><thead><tr><th></th><th>Goal</th><th>Actual</th><th>Progress</th></tr></thead><tbody>{actRows}</tbody></table></div>
-
-      <h2>Conversion Rates</h2>
-      <p className="note">The Agentship standard, the plan's rates, and actual rates year to date</p>
-      <div className="tbl-wrap"><table><thead><tr><th></th><th>Standard</th><th>Goal</th><th>Actual</th><th>Compared to plan</th></tr></thead><tbody>{rateRows}</tbody></table></div>
+      <ActivityTable s={s} act={act} year={year} thru={thru} />
+      <RatesTable s={s} act={act} year={year} thru={thru} stdRates={stdRates} />
 
       <div className="headrow"><h2>Business Trajectory</h2></div>
       <Seg value={metric} onChange={setMetric} options={TRAJ} />
