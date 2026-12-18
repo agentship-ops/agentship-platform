@@ -162,7 +162,7 @@ export default function OneOnOnePanel({ agentId, onClose, onChanged }) {
           {c && ['ready', 'held'].includes(c.state) && (
             <section style={ui.card}>
               <label style={{ ...ui.label, display: 'flex', flexDirection: 'column', gap: 8 }}>One action before the next 1:1
-                <input disabled={!edit} value={action} onChange={e => setAction(e.target.value)} onBlur={() => action !== (c.action || '') && act({ action: 'oo_update', id: c.id, action }, 'Saved', false)}
+                <input disabled={!edit} value={action} onChange={e => setAction(e.target.value)} onBlur={() => action !== (c.action || '') && act({ action: 'oo_update', id: c.id, actionText: action }, 'Saved', false)}
                   placeholder="Specific, yes-or-no action" style={{ ...field, textTransform: 'none', letterSpacing: 0, fontWeight: 400 }} />
               </label>
               <div style={ui.hint}>Shows on {first}’s 1:1 tab and Command Center until the next 1:1.</div>

@@ -9,7 +9,8 @@ import PhaseBox from './PhaseBox'
 
 const LEVELS = [['ok', 'On track', '0 to 1 counted'], ['watch', 'Watch', '2 counted'], ['risk', 'At risk of a PIP', '3 or more counted']]
 
-export default function AgentYear({ agentId, onClose, onOpenOneOnOne }) {
+// compact (Dec 18, 2026): only the commitment record and the wins book, for the coaching page.
+export default function AgentYear({ agentId, onClose, onOpenOneOnOne, compact }) {
   const [year, setYear] = useState(null)
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
@@ -41,7 +42,7 @@ export default function AgentYear({ agentId, onClose, onOpenOneOnOne }) {
     <div style={wrap}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div>
-          <div style={ui.label}>Agent Year · leaders only</div>
+          <div style={ui.label}>{compact ? 'Commitment record and wins · leaders only' : 'Agent Year · leaders only'}</div>
           <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{d.agent.name} · {d.year}</div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -54,8 +55,8 @@ export default function AgentYear({ agentId, onClose, onOpenOneOnOne }) {
       </div>
       {note && <div role="status" style={{ ...ui.hint, color: GOLD, marginBottom: 10 }}>{note}</div>}
 
-      {d.phase && <div style={{ marginBottom: 14 }}><PhaseBox key={`${d.phase.phase}-${d.phase.focus}`} agentId={agentId} first={first} phase={d.phase} canEdit={d.canEdit} onChanged={() => load()} /></div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 14, marginBottom: 14 }}>
+      {!compact && d.phase && <div style={{ marginBottom: 14 }}><PhaseBox key={`${d.phase.phase}-${d.phase.focus}`} agentId={agentId} first={first} phase={d.phase} canEdit={d.canEdit} onChanged={() => load()} /></div>}
+      {!compact && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 14, marginBottom: 14 }}>
         <section style={{ ...ui.card, background: '#0A0A0A' }}>
           <div style={{ ...ui.label, color: GOLD }}>Commitment status</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
@@ -88,7 +89,12 @@ export default function AgentYear({ agentId, onClose, onOpenOneOnOne }) {
           </div>
           <div style={ui.hint}>Weeks won = Win the Day weeks at or above the nurture standard.</div>
         </section>
-      </div>
+      </div>}
+      {compact && (
+        <div style={{ ...ui.hint, marginBottom: 12 }}>
+          {d.status.misses} counted miss{d.status.misses === 1 ? '' : 'es'} in the last 6 weeks. 2 is Watch, 3 or more is at risk of a PIP. Mark each miss for cause or not below; {first} sees their status, never your reasons.
+        </div>
+      )}
 
       <section style={{ ...ui.card, marginBottom: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
