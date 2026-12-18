@@ -194,7 +194,8 @@ export async function handleOneOnOne(action, req, profile, today) {
       leadersOf(agentId).then(ids => ids.length ? sb(`profiles?id=in.(${ids.join(',')})&select=first_name,last_name`) : []),
     ])
     const [facts, rec, wins] = await Promise.all([
-      (upcoming && !upcoming.submitted_at) || (!upcoming && self) ? prepFacts(agent, today) : null,
+      // Filled in for the agent, and for a leader or admin looking at their tab (Dec 18, 2026).
+      !upcoming || !upcoming.submitted_at ? prepFacts(agent, today) : null,
       record(agent, today, now),
       winsFor(agentId, Number(today.slice(0, 4))),
     ])
