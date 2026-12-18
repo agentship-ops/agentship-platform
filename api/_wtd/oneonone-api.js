@@ -340,15 +340,28 @@ export async function handleOneOnOne(action, req, profile, today) {
   if (action === 'oo_roster') {
     if (!['leader', 'admin'].includes(profile.account_type)) throw fail(403, 'Not allowed.')
     const ids = [...(await visibleIds(profile))]
-    if (!ids.length) return { next: {} }
-    const rows = await sb(`one_on_ones?agent_id=in.(${ids.join(',')})&meeting_date=gte.${today}&select=id,agent_id,meeting_date,status,cancel_reason,submitted_at&order=meeting_date.asc`) || []
+    // Agents in a group this person leads. My Agents shows only these for a leader, and shows them
+    // even if they're kept off the roster (test accounts), so a leader can test with a test agent.
+    const ledGroups = (await sb(`cohorts?active=eq.true&leader_id=eq.${profile.id}&select=id`)) || []
+    const ledRows = ledGroups.length ? (await sb(`cohort_members?cohort_id=in.(${ledGroups.map(g => g.id).join(',')})&left_at=is.null&select=agent_id`)) || [] : []
+    const led = [...new Set(ledRows.map(m => m.agent_id))]
+    // Admins see everyone; a leader sees only the group(s) they lead (Melissa, Dec 18, 2026).
+    const allIds = [...new Set([...ids, ...led])]
+    const visible = profile.account_type === 'admin' ? null : led
+    if (!allIds.length) return { next: {}, led, visible, status: {} }
+    const rows = await sb(`one_on_ones?agent_id=in.(${allIds.join(',')})&meeting_date=gte.${today}&select=id,agent_id,meeting_date,status,cancel_reason,submitted_at&order=meeting_date.asc`) || []
     const next = {}
     for (const o of rows) {
       const st = stateOf(o, now)
       if (next[o.agent_id] || !['ready', 'not_yet'].includes(st)) continue
       next[o.agent_id] = { id: o.id, date: o.meeting_date, state: st }
     }
-    return { next, canEdit: !profile.view_only }
+    // Commitment status (rolling 6 weeks) for the Commitments column.
+    const status = {}
+    await Promise.all((visible || allIds).map(async id => {
+      try { const r = await record({ id }, today, now); status[id] = { level: r.status.level, label: r.status.label, misses: r.status.misses } } catch { /* leave blank */ }
+    }))
+    return { next, led, visible, status, canEdit: !profile.view_only }
   }
 
   if (req.method !== 'POST') throw fail(400, 'Unknown request.')
@@ -526,7 +539,9 @@ export async function handleOneOnOne(action, req, profile, today) {
   }
   if (action === 'oo_update') {
     const fields = {}
-    if ('action' in b) fields.action = clip(b.action, 500) || null
+    // The 1:1 action comes as actionText: "action" is the request name (fixed Dec 18, 2026; it used to
+    // never save, and saving notes wrote "oo_update" into the action).
+    if ('actionText' in b) fields.action = clip(b.actionText, 500) || null
     if ('leaderNotes' in b) fields.leader_notes = clip(b.leaderNotes, 4000) || null
     if ('notesShared' in b) fields.notes_shared = !!b.notesShared
     await patch(o.id, fields)
