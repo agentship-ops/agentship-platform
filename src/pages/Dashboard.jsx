@@ -15,7 +15,6 @@ import Directory from '../components/Directory'
 import Events from '../components/Events'
 import PostFeed from '../components/PostFeed'
 import WelcomeSplash from '../components/WelcomeSplash'
-import ResourceWinTheDay from '../components/ResourceWinTheDay'
 import ResourceAudible from '../components/ResourceAudible'
 import ResourceVendors from '../components/ResourceVendors'
 import ResourceMarketCenter from '../components/ResourceMarketCenter'
@@ -52,7 +51,6 @@ const VIEWS = {
   'res-mc': <ResourceMarketCenter />,
   'res-vendors': <ResourceVendors />,
   'res-audible': <ResourceAudible />,
-  'res-winday': <ResourceWinTheDay />,
   'res-scripts': <ScriptsLibrary />,
 }
 
